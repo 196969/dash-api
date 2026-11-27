@@ -11,5 +11,7 @@ export default async function handler(req, res) {
       environment: process.env.QBO_ENV || 'sandbox',
     },
     tts: { configured: has('ELEVENLABS_API_KEY') },
+    accounts: { configured: has('SUPABASE_URL') && has('SUPABASE_ANON_KEY') && has('SUPABASE_SERVICE_ROLE_KEY') },
+    billing: { configured: has('STRIPE_SECRET_KEY') && has('STRIPE_WEBHOOK_SECRET') && has('STRIPE_PRICES') },
   });
 }

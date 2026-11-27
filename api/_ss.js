@@ -1,0 +1,112 @@
+// Self-serve shared helpers: CORS, configuration, the product list, Supabase and Stripe calls.
+// Every endpoint built on this file answers 503 "not configured" until its keys are set in Vercel,
+// so nothing switches on before the Chair's Supabase project and Stripe account exist.
+import crypto from 'node:crypto';
+
+export const env = (k, d) => process.env[k] || d;
+
+// The self-serve price list approved by the Chair on 27 Nov 2026 (dollars a month, five users included).
+export const PRODUCTS = {
+  books: { name: 'Dash Books', monthly: 69 },
+  command: { name: 'Dash Command', monthly: 59 },
+  growth: { name: 'Dash Growth', monthly: 79 },
+  projects: { name: 'Dash Operations', monthly: 49 },
+  people: { name: 'Dash People', monthly: 69 },
+  learn: { name: 'Dash Learn', monthly: 69 },
+  portal: { name: 'Dash Client Portal', monthly: 49 },
+  legal: { name: 'Dash Legal', monthly: 39 },
+  acquisitions: { name: 'Dash Deals', monthly: 149 },
+  connectors: { name: 'Dash Systems', monthly: 29 },
+  essentials: { name: 'Essentials bundle', monthly: 149, members: ['books', 'command', 'portal'] },
+  professional: { name: 'Professional bundle', monthly: 299, members: ['books', 'command', 'portal', 'growth', 'people', 'projects', 'learn', 'legal', 'connectors'] },
+  rite: { name: 'RITE Edition bundle', monthly: 399, members: ['books', 'command', 'growth', 'projects', 'people', 'learn', 'portal', 'legal', 'acquisitions', 'connectors'] },
+};
+export const ACTIVE = ['active', 'trialing'];
+
+export function origins() { return env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); }
+
+export function cors(req, res, methods) {
+  const o = req.headers.origin; const list = origins();
+  res.setHeader('Access-Control-Allow-Origin', o && list.includes(o) ? o : list[0]);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', (methods || 'GET, POST') + ', OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') { res.status(204).end(); return true; }
+  return false;
+}
+
+export const supabaseReady = () => Boolean(env('SUPABASE_URL') && env('SUPABASE_ANON_KEY') && env('SUPABASE_SERVICE_ROLE_KEY'));
+export function stripePrices() { try { return JSON.parse(env('STRIPE_PRICES', '{}')) || {}; } catch (e) { return {}; } }
+export const billingReady = () => Boolean(env('STRIPE_SECRET_KEY') && env('STRIPE_WEBHOOK_SECRET') && Object.keys(stripePrices()).length) && supabaseReady();
+
+export function notConfigured(res, what) { res.status(503).json({ ok: false, error: 'not_configured', what }); }
+
+// The signed-in customer, read from Supabase with the access token the browser holds.
+export async function currentUser(req) {
+  const h = req.headers.authorization || ''; const tok = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!tok) return null;
+  const r = await fetch(env('SUPABASE_URL').replace(/\/$/, '') + '/auth/v1/user', { headers: { Authorization: 'Bearer ' + tok, apikey: env('SUPABASE_ANON_KEY') } });
+  if (!r.ok) return null;
+  const u = await r.json();
+  return u && u.id ? { id: u.id, email: u.email || '' } : null;
+}
+
+// PostgREST with the service-role key: server-side only, never sent to a browser.
+export async function rest(path, opts = {}) {
+  const r = await fetch(env('SUPABASE_URL').replace(/\/$/, '') + '/rest/v1/' + path, {
+    method: opts.method || 'GET',
+    headers: Object.assign({ apikey: env('SUPABASE_SERVICE_ROLE_KEY'), Authorization: 'Bearer ' + env('SUPABASE_SERVICE_ROLE_KEY'), 'Content-Type': 'application/json' }, opts.headers || {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error('supabase ' + r.status + ' ' + text.slice(0, 200));
+  return text ? JSON.parse(text) : null;
+}
+
+// Stripe REST, form-encoded, with nested keys written as a[b][c].
+function form(obj, pre, out) {
+  out = out || [];
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === null) continue;
+    const key = pre ? pre + '[' + k + ']' : k;
+    if (typeof v === 'object') form(v, key, out); else out.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(v)));
+  }
+  return out.join('&');
+}
+export async function stripe(path, params) {
+  const r = await fetch('https://api.stripe.com/v1/' + path, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + env('STRIPE_SECRET_KEY'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(params || {}),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error('stripe ' + r.status + ' ' + ((j.error && j.error.message) || ''));
+  return j;
+}
+export { form as stripeForm };
+
+// Stripe webhook signature: HMAC-SHA256 over "<t>.<raw body>" with the endpoint's whsec_ secret, 5-minute tolerance.
+export function verifyStripe(raw, header, secret, now, tolerance) {
+  const parts = String(header || '').split(',').map(s => s.split('=')); const t = (parts.find(p => p[0] === 't') || [])[1];
+  const sigs = parts.filter(p => p[0] === 'v1').map(p => p[1]);
+  if (!t || !sigs.length) return false;
+  if (Math.abs((now || Math.floor(Date.now() / 1000)) - Number(t)) > (tolerance == null ? 300 : tolerance)) return false;
+  const want = crypto.createHmac('sha256', secret).update(t + '.' + raw, 'utf8').digest('hex');
+  return sigs.some(s => s.length === want.length && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(want)));
+}
+
+export async function rawBody(req) {
+  if (typeof req.body === 'string') return req.body;
+  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
+  const chunks = []; for await (const c of req) chunks.push(typeof c === 'string' ? Buffer.from(c) : c);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export function safeReturn(url) {
+  try { const u = new URL(url); return origins().includes(u.origin) ? u.toString() : null; } catch (e) { return null; }
+}
+
+// Which standalones a list of subscription rows unlocks (bundles expand to their members).
+export function entitlementsFrom(rows) {
+  const out = new Set();
+  (rows || []).filter(r => ACTIVE.includes(r.status)).forEach(r => { const p = PRODUCTS[r.product]; if (!p) return; (p.members || [r.product]).forEach(m => out.add(m)); });
+  return [...out].sort();
+}

@@ -77,3 +77,23 @@ The same deploy can host `/api/connect`, `/api/callback`, `/api/qbo` (QuickBooks
 OAuth + report proxy) and `/api/bankfeed` (via Plaid). Those need an Intuit developer
 app and/or a Plaid account. Say the word and these get built out the same way —
 Dash already calls them and falls back cleanly until they're live.
+
+------------------------------------------------------------------
+## Self-serve accounts and subscriptions (built 27 Nov 2026, off until configured)
+Every endpoint below answers `503 not_configured` until its keys are set, so nothing goes on sale early.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/public-config` | Tells a standalone page whether accounts and billing are switched on, the public Supabase URL and anon key, and the approved prices |
+| `GET /api/me` | The signed-in customer and the standalones their subscriptions unlock (bundles expand to their members) |
+| `POST /api/billing/checkout` | Starts a Stripe Checkout subscription for one product key, for the signed-in customer |
+| `POST /api/billing/portal` | Opens the Stripe customer portal (change plan, update card, cancel) |
+| `POST /api/billing/webhook` | Stripe calls this; the signature is verified, then the subscription status is stored |
+
+Database: run `supabase/schema.sql` once in the Supabase SQL editor. Row-level security means each customer sees only
+their own records, cloud saving works only while a subscription covers the standalone, and only this server can
+write subscriptions.
+
+Product keys: books, command, growth, projects (Dash Operations), people, learn, portal, legal, acquisitions (Dash Deals),
+connectors (Dash Systems), and the bundles essentials, professional, rite. `STRIPE_PRICES` maps each key to its Stripe
+Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
