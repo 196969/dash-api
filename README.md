@@ -94,6 +94,14 @@ Database: run `supabase/schema.sql` once in the Supabase SQL editor. Row-level s
 their own records, cloud saving works only while a subscription covers the standalone, and only this server can
 write subscriptions.
 
+ERP foundation: run `supabase/002_erp_foundation.sql` after `schema.sql`. It adds firms (organisations), members with
+five roles (owner, partner, staff, client, viewer), one shared records table for every CRM and ERP record, and an
+append-only audit trail. A stale write is refused, the last owner cannot be removed, and a client reads only records
+tagged with their own client reference. `supabase/test_002.sh` runs 26 row-level security checks on a local Postgres 16
+(run it as the postgres user); all 26 passed on 28 Nov 2026, and a planted leak (a client reading every record) was caught.
+The Dash CRM reaches these tables straight from the browser with the public anon key; row-level security, not the page,
+decides access.
+
 Product keys: books, command, growth, projects (Dash Operations), people, learn, portal, legal, acquisitions (Dash Deals),
 connectors (Dash Systems), and the bundles essentials, professional, rite. `STRIPE_PRICES` maps each key to its Stripe
 Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
