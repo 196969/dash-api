@@ -29,7 +29,7 @@ export function confidenceOf(words) {
 export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
-  const key = process.env.ELEVENLABS_API_KEY;
+  const key = String(process.env.ELEVENLABS_API_KEY || '').trim().split(/\s+/)[0];
   if (!key) { res.status(503).json({ error: 'not_configured', what: 'ELEVENLABS_API_KEY' }); return; }
   try {
     let body = req.body; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
@@ -50,6 +50,6 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ text: String(d.text || '').trim(), confidence: confidenceOf(d.words), language: d.language_code || null });
   } catch (e) {
-    res.status(500).json({ error: 'stt_failed', detail: String((e && e.message) || e).slice(0, 200) });
+    res.status(500).json({ error: 'stt_failed' }); /* never echo thrown text */
   }
 }

@@ -10,5 +10,5 @@ export default async function handler(req, res) {
     const rows = await rest('subscriptions?select=product,status,current_period_end&user_id=eq.' + encodeURIComponent(u.id));
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ ok: true, email: u.email, entitlements: entitlementsFrom(rows), subscriptions: rows });
-  } catch (e) { res.status(502).json({ ok: false, error: 'upstream', detail: String(e.message).slice(0, 160) }); }
+  } catch (e) { res.status(502).json({ ok: false, error: 'upstream' }); }
 }

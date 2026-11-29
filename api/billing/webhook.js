@@ -26,5 +26,5 @@ export default async function handler(req, res) {
       });
     }
     res.status(200).json({ ok: true });
-  } catch (e) { res.status(500).json({ ok: false, error: 'store_failed', detail: String(e.message).slice(0, 160) }); }
+  } catch (e) { res.status(500).json({ ok: false, error: 'store_failed' }); }
 }

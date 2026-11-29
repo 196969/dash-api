@@ -25,5 +25,5 @@ export default async function handler(req, res) {
       subscription_data: { metadata: { user_id: u.id, product } },
     });
     res.status(200).json({ ok: true, url: s.url });
-  } catch (e) { res.status(502).json({ ok: false, error: 'upstream', detail: String(e.message).slice(0, 160) }); }
+  } catch (e) { res.status(502).json({ ok: false, error: 'upstream' }); }
 }

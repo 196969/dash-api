@@ -40,7 +40,7 @@ export function readAnswer(d, actions) {
 export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
-  const key = process.env.ANTHROPIC_API_KEY;
+  const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0]; /* a pasted value can carry stray line breaks or a second copy */
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   try {
     let body = req.body; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
@@ -55,6 +55,6 @@ export default async function handler(req, res) {
     const out = readAnswer(await r.json(), actions);
     res.setHeader('Cache-Control', 'no-store'); res.status(200).json(Object.assign({ ok: true }, out));
   } catch (e) {
-    res.status(500).json({ ok: false, error: 'intent_failed', detail: String((e && e.message) || e).slice(0, 200) });
+    res.status(500).json({ ok: false, error: 'intent_failed' }); /* the thrown text can carry request headers, so it is never echoed */
   }
 }

@@ -21,7 +21,7 @@ export default async function handler(req, res) {
     const text = (body && body.text ? String(body.text) : '').slice(0, 2500).trim();
     if (!text) { res.status(400).json({ error: 'No text' }); return; }
 
-    const key = process.env.ELEVENLABS_API_KEY;
+    const key = String(process.env.ELEVENLABS_API_KEY || '').trim().split(/\s+/)[0];
     const voice = process.env.ELEVENLABS_VOICE_ID;
     if (!key || !voice) { res.status(500).json({ error: 'Server not configured (missing key or voice id)' }); return; }
 
@@ -50,6 +50,6 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).send(buf);
   } catch (e) {
-    res.status(500).json({ error: 'TTS failed', detail: String(e && e.message || e) });
+    res.status(500).json({ error: 'TTS failed' }); /* never echo thrown text */
   }
 }

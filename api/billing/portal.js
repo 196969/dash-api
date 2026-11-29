@@ -15,5 +15,5 @@ export default async function handler(req, res) {
     if (!rows || !rows.length) return res.status(404).json({ ok: false, error: 'no_customer' });
     const s = await stripe('billing_portal/sessions', { customer: rows[0].stripe_customer_id, return_url: back });
     res.status(200).json({ ok: true, url: s.url });
-  } catch (e) { res.status(502).json({ ok: false, error: 'upstream', detail: String(e.message).slice(0, 160) }); }
+  } catch (e) { res.status(502).json({ ok: false, error: 'upstream' }); }
 }
