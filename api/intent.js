@@ -1,7 +1,7 @@
 // Item 500 · Bella understands: turns a plain request into one of the actions Dash itself offers (Vercel serverless function).
 // POST { q: "how am I doing on Q1", actions: [{ id: "open:dash", label: "Open Today" }, ...], context: { view, last } }
 //   ->  { ok: true, action: "open:dash", args: {}, why: "...", confidence: 0.0-1.0 }   or   { ok: true, action: "none", why }
-// Provider: the Claude API (POST https://api.anthropic.com/v1/messages, headers x-api-key and anthropic-version), read from
+// Provider: the Claude API (POST https://api.anthropic.com/v1/messages, headers Authorization: Bearer and anthropic-version; Anthropic names x-api-key legacy and personal keys sk-ant-usr returned 401 on it, 29 Nov), read from
 // Anthropic's docs on 29 Nov 2026. Model ANTHROPIC_MODEL, default claude-haiku-5-5. One forced tool; the answer must name an
 // action from the list Dash sent, so Bella can never invent one. No money figure is produced here: figures come only from Dash.
 import { cors } from './_ss.js';
@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     if (!q) { res.status(400).json({ ok: false, error: 'No request' }); return; }
     if (!actions.length) { res.status(400).json({ ok: false, error: 'No actions' }); return; }
     const r = await fetch((process.env.ANTHROPIC_BASE || 'https://api.anthropic.com') + '/v1/messages', {
-      method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01', 'content-type': 'application/json' },
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify(buildRequest(q, actions, body.context || {}, process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5')),
     });
     if (!r.ok) { const d = await r.text().catch(() => ''); res.status(502).json({ ok: false, error: 'intent_provider', status: r.status, detail: d.slice(0, 300) }); return; }

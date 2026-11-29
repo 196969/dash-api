@@ -24,7 +24,7 @@ const actions = [{ id: 'open:friday', label: 'Open Weekly review' }, { id: 'ask:
 delete process.env.ANTHROPIC_API_KEY; r = await call(intent, { q: 'weekly review', actions }); ok(r.code === 503 && r.json.what === 'ANTHROPIC_API_KEY', 'intent without a key must read not_configured');
 process.env.ANTHROPIC_API_KEY = 'test-anthropic';
 r = await call(intent, { q: 'take me to the weekly thing', actions }); ok(r.code === 200 && r.json.action === 'open:friday', 'intent returns the routed action (' + JSON.stringify(r.json) + ')');
-const sent = JSON.parse(last.body.toString()); ok(last.headers['x-api-key'] === 'test-anthropic' && last.headers['anthropic-version'] === '2023-06-01', 'intent sends x-api-key and anthropic-version');
+const sent = JSON.parse(last.body.toString()); ok(last.headers['authorization'] === 'Bearer test-anthropic' && last.headers['anthropic-version'] === '2023-06-01', 'intent sends the key as a bearer token with anthropic-version');
 ok(sent.model === 'claude-haiku-5-5' && sent.tool_choice.name === 'dash_action', 'intent forces the one tool on claude-haiku-5-5');
 ok(JSON.stringify(sent.tools[0].input_schema.properties.action.enum) === JSON.stringify(['open:friday', 'ask:runway', 'none']), 'intent offers only the clean action ids plus none');
 r = await call(intent, { q: 'invent something', actions }); ok(r.json.action === 'none' && r.json.confidence === 0, 'PLANT: an invented action id must come back as none');
