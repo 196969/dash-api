@@ -105,3 +105,11 @@ decides access.
 Product keys: books, command, growth, projects (Dash Operations), people, learn, portal, legal, acquisitions (Dash Deals),
 connectors (Dash Systems), and the bundles essentials, professional, rite. `STRIPE_PRICES` maps each key to its Stripe
 Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
+
+
+## Item 500 · Bella hears and understands (29 Nov 2026)
+
+- `api/stt.js` — speech to text for Bella. Dash posts each spoken turn (base64 audio, language, up to 150 Dash terms). It is passed to ElevenLabs speech to text (`scribe_v2`, or ELEVENLABS_STT_MODEL) with the terms as keyterms, on the key Bella's voice already uses. No audio is stored. Keyterms carry a surcharge at ElevenLabs.
+- `api/intent.js` — routes a plain request to one action from the list Dash sends, through the Claude API (`claude-haiku-5-5`, or ANTHROPIC_MODEL) with one forced tool. An id that is not on the list comes back as `none`. No figure is produced here. It answers 503 not_configured until ANTHROPIC_API_KEY is set in Vercel.
+- `/api/status` now reports `stt` and `intent`.
+- Tests: `node test/test_500.mjs`, 16 known-answer checks against stand-in providers, including a planted invented action.
