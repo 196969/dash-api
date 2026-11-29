@@ -5,14 +5,12 @@
 //   ELEVENLABS_VOICE_ID  the voice id (see README for warm/young picks)
 //   ALLOW_ORIGIN         your site origin, e.g. https://196969.github.io  (or * to allow all)
 
-export default async function handler(req, res) {
-  const origin = process.env.ALLOW_ORIGIN || '*';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+import { cors, gate } from './_ss.js';
 
-  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+export default async function handler(req, res) {
+  if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
+  if (gate(req, res, 40000)) return;
 
   try {
     // body may arrive parsed or raw depending on runtime

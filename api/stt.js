@@ -3,7 +3,7 @@
 // Provider: ElevenLabs speech to text (POST https://api.elevenlabs.io/v1/speech-to-text, multipart, header xi-api-key),
 // read from ElevenLabs' API reference on 29 Nov 2026. The key is the one Bella's voice already uses (ELEVENLABS_API_KEY);
 // the model is ELEVENLABS_STT_MODEL, default scribe_v2. The audio is passed through and never stored or logged here.
-import { cors } from './_ss.js';
+import { cors, gate } from './_ss.js';
 
 const MAX_B64 = 4_000_000;            // about 3 MB of audio, well inside a single spoken turn and Vercel's request limit
 const BAD = /[<>{}\[\]\\]/;           // characters ElevenLabs does not accept in keyterms
@@ -29,6 +29,7 @@ export function confidenceOf(words) {
 export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
+  if (gate(req, res, 6000000)) return;
   const key = String(process.env.ELEVENLABS_API_KEY || '').trim().split(/\s+/)[0];
   if (!key) { res.status(503).json({ error: 'not_configured', what: 'ELEVENLABS_API_KEY' }); return; }
   try {

@@ -4,7 +4,7 @@
 // Provider: the Claude API (POST https://api.anthropic.com/v1/messages, headers Authorization: Bearer and anthropic-version; Anthropic names x-api-key legacy and personal keys sk-ant-usr returned 401 on it, 29 Nov), read from
 // Anthropic's docs on 29 Nov 2026. Model ANTHROPIC_MODEL, default claude-haiku-5-5. One forced tool; the answer must name an
 // action from the list Dash sent, so Bella can never invent one. No money figure is produced here: figures come only from Dash.
-import { cors } from './_ss.js';
+import { cors, gate } from './_ss.js';
 
 export function clean(actions) {
   const out = []; const seen = new Set();
@@ -21,10 +21,10 @@ export function buildRequest(q, actions, context, model) {
   const list = actions.map(a => a.id + ' | ' + a.label).join('\n');
   return {
     model, max_tokens: 400,
-    system: 'You route requests inside Dash, a CRM and accounting app for a small advisory firm. Choose exactly one action id from the list, or "none" when nothing fits or the request needs a figure Dash must compute. Never invent an id, a number or a fact. For a money or calculation question choose the matching "ask:" action so Dash computes the answer from its own book.\n\nActions (id | label):\n' + list,
-    tools: [{ name: 'dash_action', description: 'The one Dash action that best fulfils the request.', input_schema: { type: 'object', properties: { action: { type: 'string', enum: ids }, why: { type: 'string', description: 'One short sentence on why this action fits.' }, confidence: { type: 'number', minimum: 0, maximum: 1 } }, required: ['action', 'why', 'confidence'] } }],
+    system: 'You route requests inside Dash, a CRM and accounting app for a small advisory firm. Choose exactly one action id from the list, or "none" when nothing fits or the request needs a figure Dash must compute. Never invent an id, a number or a fact. For a money or calculation question choose the matching "ask:" action so Dash computes the answer from its own book. For a "do:" action fill args only with words the user actually said (company, person, note, when); leave a field out rather than guess it. Nothing you choose is sent or saved without the owner\u2019s approval.\n\nActions (id | label):\n' + list,
+    tools: [{ name: 'dash_action', description: 'The one Dash action that best fulfils the request.', input_schema: { type: 'object', properties: { action: { type: 'string', enum: ids }, args: { type: 'object', properties: { company: { type: 'string' }, person: { type: 'string' }, note: { type: 'string' }, when: { type: 'string' } } }, why: { type: 'string', description: 'One short sentence on why this action fits.' }, confidence: { type: 'number', minimum: 0, maximum: 1 } }, required: ['action', 'why', 'confidence'] } }],
     tool_choice: { type: 'tool', name: 'dash_action' },
-    messages: [{ role: 'user', content: (context && context.last ? 'Previous request: ' + String(context.last).slice(0, 200) + '\n' : '') + (context && context.view ? 'Screen open now: ' + String(context.view).slice(0, 60) + '\n' : '') + 'Request: ' + String(q).slice(0, 400) }],
+    messages: [{ role: 'user', content: (context && Array.isArray(context.turns) && context.turns.length ? 'Earlier in this conversation:\n' + context.turns.slice(-6).map(t => '- ' + String(t).slice(0, 160)).join('\n') + '\n' : context && context.last ? 'Previous request: ' + String(context.last).slice(0, 200) + '\n' : '') + (context && context.view ? 'Screen open now: ' + String(context.view).slice(0, 60) + '\n' : '') + 'Request: ' + String(q).slice(0, 400) }],
   };
 }
 
@@ -34,12 +34,14 @@ export function readAnswer(d, actions) {
   if (!block || !block.input) return { action: 'none', why: 'No routing came back', confidence: 0 };
   const a = String(block.input.action || 'none');
   const c = Math.max(0, Math.min(1, Number(block.input.confidence) || 0));
-  return ids.has(a) ? { action: a, why: String(block.input.why || '').slice(0, 200), confidence: c } : { action: 'none', why: String(block.input.why || 'Nothing in the list fits').slice(0, 200), confidence: a === 'none' ? c : 0 };
+  const A = block.input.args && typeof block.input.args === 'object' ? block.input.args : {}; const args = {}; ['company', 'person', 'note', 'when'].forEach(k => { if (A[k] != null && String(A[k]).trim()) args[k] = String(A[k]).trim().slice(0, k === 'note' ? 400 : 120); });
+  return ids.has(a) ? { action: a, args, why: String(block.input.why || '').slice(0, 200), confidence: c } : { action: 'none', why: String(block.input.why || 'Nothing in the list fits').slice(0, 200), confidence: a === 'none' ? c : 0 };
 }
 
 export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
+  if (gate(req, res, 300000)) return;
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0]; /* a pasted value can carry stray line breaks or a second copy */
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   try {

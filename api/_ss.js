@@ -25,6 +25,22 @@ export const ACTIVE = ['active', 'trialing'];
 
 export function origins() { return env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); }
 
+// Item 508 · the lock on endpoints that spend money (Claude and ElevenLabs): the request must come from an allowed
+// site, stay under a size cap and under a per-minute count for its address. A script can forge an Origin header, so
+// this stops casual misuse from a browser, not a determined attacker; the Console spend limit is the backstop.
+const HITS = new Map();
+export function allowedSites() { const l = origins().filter(o => o && o !== '*'); return l.includes('https://196969.github.io') ? l : l.concat(['https://196969.github.io']); }
+export function gate(req, res, maxBytes) {
+  const o = String(req.headers.origin || '');
+  if (!allowedSites().includes(o)) { res.status(403).json({ ok: false, error: 'origin_not_allowed' }); return true; }
+  const len = Number(req.headers['content-length'] || 0); if (maxBytes && len > maxBytes) { res.status(413).json({ ok: false, error: 'too_large' }); return true; }
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+  const per = Number(env('RATE_PER_MIN', '30')) || 30; const now = Date.now(); const a = (HITS.get(ip) || []).filter(t => now - t < 60000);
+  if (a.length >= per) { res.setHeader('Retry-After', '60'); res.status(429).json({ ok: false, error: 'rate_limited' }); return true; }
+  a.push(now); HITS.set(ip, a); if (HITS.size > 5000) HITS.clear(); return false;
+}
+export function resetGate() { HITS.clear(); }
+
 export function cors(req, res, methods) {
   const o = req.headers.origin; const list = origins();
   res.setHeader('Access-Control-Allow-Origin', o && list.includes(o) ? o : list[0]);
