@@ -1,7 +1,6 @@
-// Item 508 · the walk-through picker: which catalog services a spoken or pasted job walk-through names or clearly describes.
+// Item 508 · the walk-through picker (served through /api/intent with kind "pick", because the Hobby plan allows 12 functions): which catalog services a spoken or pasted job walk-through names or clearly describes.
 // POST { text: "...", services: ["Monthly bookkeeping", ...] }  ->  { ok: true, picks: [...] }  (only names from the list)
 // Provider: the Claude API, the same key, header and model as /api/intent. Nothing is priced or sent here.
-import { cors, gate } from './_ss.js';
 
 export function cleanNames(list) { const out = []; const seen = new Set(); for (const n of Array.isArray(list) ? list : []) { const t = String(n || '').trim().slice(0, 120); if (t && !seen.has(t)) { seen.add(t); out.push(t); } if (out.length >= 600) break; } return out; }
 
@@ -22,10 +21,7 @@ export function readPick(d, names) {
   return out.slice(0, 12);
 }
 
-export default async function handler(req, res) {
-  if (cors(req, res, 'POST')) return;
-  if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
-  if (gate(req, res, 120000)) return;
+export async function pickHandler(req, res) {
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0];
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   try {

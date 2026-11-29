@@ -5,6 +5,7 @@
 // Anthropic's docs on 29 Nov 2026. Model ANTHROPIC_MODEL, default claude-haiku-5-5. One forced tool; the answer must name an
 // action from the list Dash sent, so Bella can never invent one. No money figure is produced here: figures come only from Dash.
 import { cors, gate } from './_ss.js';
+import { pickHandler } from './_pick.js';
 
 export function clean(actions) {
   const out = []; const seen = new Set();
@@ -42,6 +43,7 @@ export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
   if (gate(req, res, 300000)) return;
+  { let b0 = req.body; if (typeof b0 === 'string') { try { b0 = JSON.parse(b0); } catch (e) { b0 = {}; } } if (b0 && b0.kind === 'pick') { req.body = b0; return pickHandler(req, res); } }
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0]; /* a pasted value can carry stray line breaks or a second copy */
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   try {
