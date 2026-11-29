@@ -113,3 +113,5 @@ Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
 - `api/intent.js` — routes a plain request to one action from the list Dash sends, through the Claude API (`claude-haiku-5-5`, or ANTHROPIC_MODEL) with one forced tool. An id that is not on the list comes back as `none`. No figure is produced here. It answers 503 not_configured until ANTHROPIC_API_KEY is set in Vercel.
 - `/api/status` now reports `stt` and `intent`.
 - Tests: `node test/test_500.mjs`, 16 known-answer checks against stand-in providers, including a planted invented action.
+
+- 29 Nov 2026: ELEVENLABS_VOICE_ID set in Vercel to the "Bella - Professional, Bright, Warm" voice; the Dash key now carries Text to Speech, Speech to Text and Voices (read).
