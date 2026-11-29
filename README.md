@@ -115,3 +115,10 @@ Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
 - Tests: `node test/test_500.mjs`, 16 known-answer checks against stand-in providers, including a planted invented action.
 
 - 29 Nov 2026: ELEVENLABS_VOICE_ID set in Vercel to the "Bella - Professional, Bright, Warm" voice; the Dash key now carries Text to Speech, Speech to Text and Voices (read).
+
+## Item 508 · the lock, the picker and action details
+- `/api/intent`, `/api/stt` and `/api/tts` answer only the sites in `ALLOW_ORIGIN` (https://196969.github.io is always included), under a size cap and `RATE_PER_MIN` requests a minute per address (default 30). A forged Origin header passes, so the Claude Console spend limit is the backstop.
+- The walk-through picker answers through `/api/intent` with `{ "kind": "pick", "text": "...", "services": [...] }` and returns only names from the list. The Hobby plan allows 12 serverless functions, so it has no endpoint of its own.
+- For `do:` actions, `/api/intent` also returns `args` (company, person, note, when) taken only from the request's words; `context.turns` carries up to six earlier turns.
+- Thrown error text is never returned to the caller. Keys are read trimmed, first token only.
+- Tests: `node test/test_500.mjs` (16 checks) and `node test/test_508.mjs` (11 checks).
