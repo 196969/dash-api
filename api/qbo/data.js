@@ -33,8 +33,17 @@ export default async function handler(req, res) {
         headers: { Authorization: 'Bearer ' + t.access_token, Accept: 'application/json' },
       });
       const tid = tidOf(r, k, tids);
-      const j = await r.json();
-      if (!r.ok) throw new Error('QuickBooks ' + k + ' read failed (' + r.status + ', intuit_tid ' + (tid || 'n/a') + ')');
+      const raw = await r.text();
+      let j = null;
+      try { j = JSON.parse(raw); } catch (_) { j = null; }
+      if (!r.ok) {
+        // Keep Intuit's own reason (Fault code, message, detail) so a refusal can be diagnosed. It carries no tokens.
+        const f = (j && j.Fault && Array.isArray(j.Fault.Error) && j.Fault.Error[0]) || {};
+        const why = ([f.code, f.Message, f.Detail].filter(Boolean).join(' | ') || (j ? '' : raw.replace(/\s+/g, ' '))).slice(0, 400);
+        console.error(JSON.stringify({ qbo: k + ':fault', status: r.status, intuit_tid: tid, fault: why || null, faultType: (j && j.Fault && j.Fault.type) || null }));
+        throw new Error('QuickBooks ' + k + ' read failed (' + r.status + ', intuit_tid ' + (tid || 'n/a') + ')' + (why ? ': ' + why : ''));
+      }
+      if (!j) throw new Error('QuickBooks ' + k + ' read returned a non-JSON body (intuit_tid ' + (tid || 'n/a') + ')');
       const qr = j.QueryResponse || {};
       out[k] = qr[Object.keys(qr).find(x => Array.isArray(qr[x]))] || [];
     }
