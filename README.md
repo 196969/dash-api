@@ -122,3 +122,15 @@ Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
 - For `do:` actions, `/api/intent` also returns `args` (company, person, note, when) taken only from the request's words; `context.turns` carries up to six earlier turns.
 - Thrown error text is never returned to the caller. Keys are read trimmed, first token only.
 - Tests: `node test/test_500.mjs` (16 checks) and `node test/test_508.mjs` (11 checks).
+
+## Item 560 · the model layer (12 Dec 2026)
+
+- `/api/intent` with `kind` `draft`, `find` or `ocr` (in `api/_model.js`, no new function: the Hobby plan's twelve are in use).
+  - `draft`: a correspondence draft in the house standard. Drafts only; nothing is sent.
+  - `find`: an answer only from the Rulebook lines Dash sends, citing their IDs; an ID not sent is dropped.
+  - `ocr`: a receipt photo read into merchant, date, total, tax and category, only as printed. Nothing is posted.
+- Routing: `draft` uses `ANTHROPIC_DRAFT_MODEL` (default `claude-sonnet-5-5`); `find` and `ocr` use `ANTHROPIC_MODEL` (default `claude-haiku-5-5`).
+- The cost meter: every answer carries the provider's `usage` (input and output tokens). Dash adds them up on the Model layer screen.
+- A receipt body may run to about 4 MB; every other kind keeps the 300 KB cap.
+- Webhooks are not built: they need a thirteenth function, which waits on the Chair's plan decision.
+- Tests: `node test/test_560.mjs`.

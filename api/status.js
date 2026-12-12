@@ -13,7 +13,8 @@ export default async function handler(req, res) {
     tts: { configured: has('ELEVENLABS_API_KEY') && has('ELEVENLABS_VOICE_ID') },   // Item 500: the voice needs the voice id too; the key alone read configured while /api/tts refused
     stt: { configured: has('ELEVENLABS_API_KEY'), note: 'the key must carry the speech_to_text permission at ElevenLabs' },   // Item 500
     intent: { configured: has('ANTHROPIC_API_KEY') },
-    pick: { configured: has('ANTHROPIC_API_KEY') },        // Item 508: the walk-through picker, via /api/intent kind pick
+    pick: { configured: has('ANTHROPIC_API_KEY') },
+    model: { configured: has('ANTHROPIC_API_KEY'), kinds: ['draft', 'find', 'ocr'], routing: { draft: process.env.ANTHROPIC_DRAFT_MODEL || 'claude-sonnet-5-5', find: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5', ocr: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5' }, webhooks: 'not built: the twelve-function limit' },   // Item 560        // Item 508: the walk-through picker, via /api/intent kind pick
     lock: { sites: (process.env.ALLOW_ORIGIN || 'https://196969.github.io').split(',').length, perMinute: Number(process.env.RATE_PER_MIN || 30) },        // Item 500: Bella understands, once the Chair enters the key
     accounts: { configured: has('SUPABASE_URL') && has('SUPABASE_ANON_KEY') && has('SUPABASE_SERVICE_ROLE_KEY') },
     billing: { configured: has('STRIPE_SECRET_KEY') && has('STRIPE_WEBHOOK_SECRET') && has('STRIPE_PRICES') },

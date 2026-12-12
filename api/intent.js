@@ -6,6 +6,7 @@
 // action from the list Dash sent, so Bella can never invent one. No money figure is produced here: figures come only from Dash.
 import { cors, gate } from './_ss.js';
 import { pickHandler } from './_pick.js';
+import { modelHandler, MODEL_KINDS } from './_model.js';
 
 export function clean(actions) {
   const out = []; const seen = new Set();
@@ -42,8 +43,8 @@ export function readAnswer(d, actions) {
 export default async function handler(req, res) {
   if (cors(req, res, 'POST')) return;
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
-  if (gate(req, res, 300000)) return;
-  { let b0 = req.body; if (typeof b0 === 'string') { try { b0 = JSON.parse(b0); } catch (e) { b0 = {}; } } if (b0 && b0.kind === 'pick') { req.body = b0; return pickHandler(req, res); } }
+  if (gate(req, res, 4400000)) return;   /* Item 560: a receipt photo may run to about 4 MB; every other kind keeps the 300 KB cap below */
+  { let b0 = req.body; if (typeof b0 === 'string') { try { b0 = JSON.parse(b0); } catch (e) { b0 = {}; } } if (!(b0 && b0.kind === 'ocr') && Number(req.headers['content-length'] || 0) > 300000) { res.status(413).json({ ok: false, error: 'too_large' }); return; } if (b0 && b0.kind === 'pick') { req.body = b0; return pickHandler(req, res); } if (b0 && MODEL_KINDS.indexOf(b0.kind) !== -1) return modelHandler(req, res, b0); }
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0]; /* a pasted value can carry stray line breaks or a second copy */
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   try {
