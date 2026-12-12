@@ -134,3 +134,9 @@ Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
 - A receipt body may run to about 4 MB; every other kind keeps the 300 KB cap.
 - Webhooks are not built: they need a thirteenth function, which waits on the Chair's plan decision.
 - Tests: `node test/test_560.mjs`.
+
+## Item 560, second pass (12 Dec 2026) · Founders 72 rulings
+- **No paid plan.** Checkout, portal and the Stripe webhook now run as one function, `api/billing.js` (code in `api/_billing/`). Their addresses are unchanged: `vercel.json` rewrites `/api/billing/<op>`.
+- **Webhook receiver, `/api/hooks`.** `POST ?source=qbo` takes QuickBooks Online event notifications, checking the `intuit-signature` header with `QBO_WEBHOOK_VERIFIER` first. `GET` lists the events for Dash. Events are kept in Supabase (`supabase/003_webhook_events.sql`) once that is set; until then only a warm server holds them, and the answer says so.
+- **Teams and Slack, `/api/notify`.** Posts Dash's text to `TEAMS_WEBHOOK_URL` (a Teams Workflows webhook) or `SLACK_WEBHOOK_URL` (a Slack incoming webhook), only when the Chair presses Send. Channel addresses are never returned. `GET` reports which channels are set.
+- Functions: 12 of 12. Tests: `node test/test_560b.mjs`.

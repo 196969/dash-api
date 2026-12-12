@@ -1,6 +1,15 @@
 {
   "version": 2,
   "functions": {
-    "api/**/*.js": { "memory": 256, "maxDuration": 30 }
-  }
+    "api/**/*.js": {
+      "memory": 256,
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/billing/:op(checkout|portal|webhook)",
+      "destination": "/api/billing?op=:op"
+    }
+  ]
 }

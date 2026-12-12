@@ -1,0 +1,46 @@
+// Item 560 · the webhook receiver (Founders 72 ruling, 12 Dec 2026: built on the free plan). Inbound only; nothing is sent from here.
+//   POST /api/hooks?source=qbo  QuickBooks Online event notifications. The intuit-signature header is checked on the raw body with
+//                               QBO_WEBHOOK_VERIFIER (HMAC-SHA256, base64) before anything is read. A bad or missing signature is refused.
+//   GET  /api/hooks             the events received, for Dash (allowed sites only). With Supabase set they are kept in the table
+//                               webhook_events (supabase/003_webhook_events.sql); without it, only while this server stays warm, and
+//                               the answer says so.
+import crypto from 'node:crypto';
+import { cors, gate, env, rawBody, rest, supabaseReady } from './_ss.js';
+export const config = { api: { bodyParser: false } };
+const MEM = [];
+export function verifyIntuit(raw, sig, token) {
+  if (!token || !sig) return false;
+  const want = crypto.createHmac('sha256', token).update(raw, 'utf8').digest('base64');
+  const a = Buffer.from(want), b = Buffer.from(String(sig));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+export function readQbo(j) {   // one row per entity change: realm, entity, id, operation, time
+  const out = [];
+  for (const n of Array.isArray(j && j.eventNotifications) ? j.eventNotifications : []) {
+    for (const e of (n.dataChangeEvent && Array.isArray(n.dataChangeEvent.entities)) ? n.dataChangeEvent.entities : []) {
+      out.push({ source: 'qbo', realm: String(n.realmId || '').slice(0, 40), entity: String(e.name || '').slice(0, 40), entity_id: String(e.id || '').slice(0, 40), operation: String(e.operation || '').slice(0, 20), changed_at: String(e.lastUpdated || '').slice(0, 40) });
+      if (out.length >= 500) return out;
+    }
+  }
+  return out;
+}
+export default async function handler(req, res) {
+  if (req.method === 'GET' || req.method === 'OPTIONS') {
+    if (cors(req, res, 'GET')) return;
+    if (gate(req, res, 1000)) return;
+    res.setHeader('Cache-Control', 'no-store');
+    if (supabaseReady()) { try { const rows = await rest('webhook_events?select=*&order=received_at.desc&limit=200'); return res.status(200).json({ ok: true, kept: 'supabase', events: rows || [] }); } catch (e) { return res.status(502).json({ ok: false, error: 'event_store' }); } }
+    return res.status(200).json({ ok: true, kept: 'memory', note: 'Not kept: no event store is set, so only events this warm server received are listed', events: MEM.slice(0, 200) });
+  }
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'use_post' });
+  const source = String((req.query && req.query.source) || '');
+  if (source !== 'qbo') return res.status(404).json({ ok: false, error: 'unknown_source' });
+  const token = env('QBO_WEBHOOK_VERIFIER'); if (!token) return res.status(503).json({ ok: false, error: 'not_configured', what: 'QBO_WEBHOOK_VERIFIER' });
+  const raw = await rawBody(req); if (raw.length > 1000000) return res.status(413).json({ ok: false, error: 'too_large' });
+  if (!verifyIntuit(raw, req.headers['intuit-signature'], token)) return res.status(401).json({ ok: false, error: 'bad_signature' });
+  let j; try { j = JSON.parse(raw); } catch (e) { return res.status(400).json({ ok: false, error: 'bad_json' }); }
+  const rows = readQbo(j).map(r => Object.assign({ received_at: new Date().toISOString() }, r));
+  if (supabaseReady() && rows.length) { try { await rest('webhook_events', { method: 'POST', body: rows, headers: { Prefer: 'return=minimal' } }); } catch (e) { return res.status(502).json({ ok: false, error: 'event_store' }); } }
+  else { rows.forEach(r => MEM.unshift(r)); MEM.length = Math.min(MEM.length, 500); }
+  return res.status(200).json({ ok: true, received: rows.length });
+}
