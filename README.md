@@ -108,6 +108,8 @@ anonymous survey answers held under five, and a trail no one can edit. `app-asce
 emailed link and reads only what these rules allow. `supabase/test_004.sh` proves the rules on a local Postgres 16 (53 checks).
 In Supabase, Authentication → URL Configuration must allow `https://196969.github.io/dash-app-/app-ascend.html` as a redirect URL.
 
+Dash Publishing (Item 576): run `supabase/006_publishing.sql` after `005_ascend_v2.sql`. It adds publishing houses for Dash Publishing LLC, kept apart from DashRite's records: the house, its people (owner, staff, author), one record table for titles, royalty lines, costs, launch tasks, readers and rights, and a trail nobody can edit. Row-level security decides who reads what: staff never read a royalty or a cost, and an author reads only their own titles and royalty lines. The operator list holds the Chair's own address. Tests: `bash supabase/test_006.sh` (40 checks on Postgres 16). The page is `app-publishing.html` in dash-app-. In Supabase, Authentication → URL Configuration must allow `https://196969.github.io/dash-app-/app-publishing.html` as a redirect URL.
+
 Product keys: books, command, growth, projects (Dash Operations), people, learn, portal, legal, acquisitions (Dash Deals),
 connectors (Dash Systems), and the bundles essentials, professional, rite. `STRIPE_PRICES` maps each key to its Stripe
 Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
