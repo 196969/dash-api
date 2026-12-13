@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 011_ascend_ms_verified.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 011_ascend_ms_verified.sql 012_ascend_push.sql 012_ascend_push.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -187,6 +187,9 @@ check "113 a sign-up for neither app passes as before" "$(psql -X -t -A -d $DB -
 check "114 a Microsoft sign-up for a listed email that Microsoft did not verify is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"},\"user_metadata\":{\"email_verified\":false}}}')->'error'->>'http_code'")" "403"
 check "115 a Microsoft sign-up with no verification signal at all is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')->'error'->>'http_code'")" "403"
 check "116 an email-link sign-up for a listed person still goes through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')")" "{}"
+check "117 no browser reads the phone-notification signing key" "$(psql -X -t -A -d $DB -c "select has_table_privilege('authenticated','public.ascend_push_keys','select') or has_table_privilege('anon','public.ascend_push_keys','select')")" "f"
+check "118 no browser reads, adds or removes notification devices" "$(psql -X -t -A -d $DB -c "select has_table_privilege('authenticated','public.ascend_push_subs','select') or has_table_privilege('authenticated','public.ascend_push_subs','insert') or has_table_privilege('authenticated','public.ascend_push_subs','delete')")" "f"
+check "119 there is only ever one signing key" "$(psql -X -t -A -d $DB -c "insert into public.ascend_push_keys(id,public_key,private_key) values (1,'a','b') on conflict do nothing; select count(*) from public.ascend_push_keys where id<>1")" "0"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB

@@ -4,5 +4,10 @@
   "private": true,
   "type": "module",
   "description": "DashRite Advisory — Dash backend: QuickBooks Online read-only connector, neural TTS",
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
+  }
 }

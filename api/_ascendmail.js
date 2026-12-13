@@ -3,6 +3,7 @@
 // Supabase service key are read from Vercel. Every send is first claimed in ascend_mail_log (one row a person, kind and period),
 // so however often the run is called, a person gets each reminder at most once.
 import { env, rest } from './_ss.js';
+import { pushTo } from './_ascendpush.js';
 
 export const APP = () => env('ASCEND_APP_URL', 'https://ascend.dashriteadvisory.com/');
 export const FROM = () => env('ASCEND_MAIL_FROM', 'Dash Ascend <ascend@mail.dashriteadvisory.com>');
@@ -72,10 +73,15 @@ async function claim(company_id, person_id, kind, period) {
 async function unclaim(company_id, person_id, kind, period) {
   await rest('ascend_mail_log?company_id=eq.' + company_id + '&person_id=eq.' + person_id + '&kind=eq.' + kind + '&period=eq.' + encodeURIComponent(period), { method: 'DELETE' }).catch(() => {});
 }
+// Item 581 · each claimed reminder goes by email and to every phone the person turned notifications on for. If neither
+// reaches them, the claim is given back so a later run retries.
 async function deliver(item) {
   if (!(await claim(item.company.id, item.person.id, item.kind, item.period))) return 'already';
-  try { await send(item.person.email, item.subject, layout(item.title, ['Hi ' + String(item.person.name || '').split(' ')[0] + ','].concat(item.lines), { label: 'Open Dash Ascend', url: APP() }, 'You get this because ' + item.company.name + ' uses Dash Ascend. Turn reminders off in Dash Ascend under My profile.')); return 'sent'; }
-  catch (e) { await unclaim(item.company.id, item.person.id, item.kind, item.period); return 'failed'; }
+  let mailed = false, pushed = 0;
+  if (env('RESEND_API_KEY')) { try { await send(item.person.email, item.subject, layout(item.title, ['Hi ' + String(item.person.name || '').split(' ')[0] + ','].concat(item.lines), { label: 'Open Dash Ascend', url: APP() }, 'You get this because ' + item.company.name + ' uses Dash Ascend. Turn reminders off in Dash Ascend under My profile.')); mailed = true; } catch (e) {} }
+  try { pushed = await pushTo(item.person.id, { title: item.title, body: item.lines[0], url: APP(), tag: 'ascend-' + item.kind }); } catch (e) {}
+  if (!mailed && !pushed) { await unclaim(item.company.id, item.person.id, item.kind, item.period); return 'failed'; }
+  return 'sent';
 }
 
 // Item 579 · the Friday team-channel post: counts only, never a person's words or who missed. Once a company a week.
@@ -115,7 +121,8 @@ export async function run(now) {
   ]);
   const items = plan(now, { companies, people, checkins, taken, selfs, log });
   const tally = { planned: items.length, sent: 0, already: 0, failed: 0 };
-  if (env('RESEND_API_KEY')) { for (const it of items) tally[await deliver(it)]++; } else tally.mail = 'not_configured';
+  for (const it of items) tally[await deliver(it)]++;
+  if (!env('RESEND_API_KEY')) tally.mail = 'not_configured';
   tally.channels = await channelRun(now, companies, people, checkins).catch(() => 0);
   return tally;
 }
