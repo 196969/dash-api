@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 011_ascend_ms_verified.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -181,9 +181,12 @@ check "107 the status shows connected, never the address" "$(as $ADM "select pub
 check "108 no one in the browser reads a channel address" "$(as $ADM "select count(*) from public.ascend_channels")" "permission denied"
 check "109 an empty address disconnects" "$(as $ADM "select public.ascend_set_channel('$CO','teams','')" >/dev/null; as $ADM "select public.ascend_channel_status('$CO')::text")" '"teams": false'
 check "110 a Microsoft sign-up for an unlisted email is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"stranger@x.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')->'error'->>'http_code'")" "403"
-check "111 a Microsoft sign-up for a listed person goes through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')")" "{}"
+check "111 a Microsoft sign-up for a listed person goes through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"},\"user_metadata\":{\"email_verified\":true}}}')")" "{}"
 check "112 Dash Publishing's gate survives: an unlisted Publishing sign-up is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"stranger@x.test\",\"user_metadata\":{\"app\":\"publishing\"}}}')->'error'->>'message'")" "This email is not on a Dash Publishing house list. Ask the house owner to add you."
 check "113 a sign-up for neither app passes as before" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"stranger@x.test\"}}')")" "{}"
+check "114 a Microsoft sign-up for a listed email that Microsoft did not verify is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"},\"user_metadata\":{\"email_verified\":false}}}')->'error'->>'http_code'")" "403"
+check "115 a Microsoft sign-up with no verification signal at all is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')->'error'->>'http_code'")" "403"
+check "116 an email-link sign-up for a listed person still goes through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')")" "{}"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB
