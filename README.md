@@ -102,6 +102,12 @@ tagged with their own client reference. `supabase/test_002.sh` runs 26 row-level
 The Dash CRM reaches these tables straight from the browser with the public anon key; row-level security, not the page,
 decides access.
 
+Dash Ascend (Item 574): run `supabase/004_ascend.sql` after `003_webhook_events.sql`. It adds client companies, their people
+(admin, manager, employee, with a reporting line), check-ins, one-on-ones, goals, reviews, recognition and development plans,
+anonymous survey answers held under five, and a trail no one can edit. `app-ascend.html` in the Dash app signs people in by
+emailed link and reads only what these rules allow. `supabase/test_004.sh` proves the rules on a local Postgres 16 (53 checks).
+In Supabase, Authentication → URL Configuration must allow `https://196969.github.io/dash-app-/app-ascend.html` as a redirect URL.
+
 Product keys: books, command, growth, projects (Dash Operations), people, learn, portal, legal, acquisitions (Dash Deals),
 connectors (Dash Systems), and the bundles essentials, professional, rite. `STRIPE_PRICES` maps each key to its Stripe
 Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.

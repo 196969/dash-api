@@ -1,0 +1,114 @@
+#!/bin/bash
+# Row-level security tests for 004_ascend.sql (Item 574, Dash Ascend) on a local Postgres 16, with Supabase's auth stand-ins
+# (auth.uid() and auth.jwt() read the request settings) and Supabase's default wide grants made BEFORE the migrations run,
+# so the policies, revokes and guards are what refuse. Each test states its expected answer.
+set -u
+DB=dash_ascend_test; P="psql -X -q -v ON_ERROR_STOP=0 -d $DB"
+dropdb --if-exists $DB 2>/dev/null; createdb $DB
+psql -X -q -d $DB <<'SQL'
+create role anon nologin; create role authenticated nologin;
+SQL
+psql -X -q -d $DB <<'SQL' 2>/dev/null
+create schema auth;
+create table auth.users (id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('email', nullif(current_setting('request.jwt.claim.email', true), '')) $$;
+grant usage on schema auth to anon, authenticated; grant execute on all functions in schema auth to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+grant usage on schema public to anon, authenticated;
+insert into auth.users values ('00000000-0000-0000-0000-00000000000a'),('00000000-0000-0000-0000-0000000000a1'),('00000000-0000-0000-0000-0000000000b2'),
+ ('00000000-0000-0000-0000-0000000000c3'),('00000000-0000-0000-0000-0000000000d4'),('00000000-0000-0000-0000-0000000000e5'),('00000000-0000-0000-0000-0000000000f6'),
+ ('00000000-0000-0000-0000-000000000077');
+SQL
+D=$(dirname "$0")
+for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
+psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
+psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
+
+OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
+E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
+OTHER=00000000-0000-0000-0000-0000000000f6; E4=00000000-0000-0000-0000-000000000077
+declare -A MAIL=([$OP]=TEdick@dashriteadvisory.com [$ADM]=admin@acme.test [$MGR]=mgr@acme.test [$E1]=e1@acme.test [$E2]=e2@acme.test [$E3]=e3@acme.test [$OTHER]=boss@other.test [$E4]=e4@acme.test)
+pick(){ if grep -q ERROR <<<"$1"; then grep ERROR <<<"$1" | head -1; else grep -v '^$' <<<"$1" | tail -1; fi; }
+as(){ local who=$1; shift; pick "$($P -t -A -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$who'; set local request.jwt.claim.email = '${MAIL[$who]}'; $*; commit;" 2>&1)"; }
+anon(){ pick "$($P -t -A -c "begin; set local role anon; $*; commit;" 2>&1)"; }
+uuid(){ grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' <<<"$1" | head -1; }
+pass=0; fail=0
+check(){ local name=$1 got=$2 want=$3; if [[ "$got" == *"$want"* ]]; then pass=$((pass+1)); echo "PASS  $name"; else fail=$((fail+1)); echo "FAIL  $name  (got: $got | want: $want)"; fi; }
+
+check "1 a signed-out visitor sees no company" "$(anon "select count(*) from public.ascend_companies")" "permission denied"
+check "2 someone who is not DashRite cannot set up a company" "$(as $ADM "select public.ascend_create_company('Acme','full','admin@acme.test','Ann Admin')")" "Only DashRite"
+CO=$(uuid "$(as $OP "select public.ascend_create_company('Acme Staffing','full','Admin@Acme.test','Ann Admin')")")
+check "3 DashRite sets up a company and its first admin" "$CO" "-"
+CO2=$(uuid "$(as $OP "select public.ascend_create_company('Other Co','pulse','boss@other.test','Bea Boss')")")
+check "4 the admin's sign-in links to their record by email" "$(as $ADM "select public.ascend_claim()")" "1"
+check "5 a second claim links nothing more" "$(as $ADM "select public.ascend_claim()")" "0"
+AP=$(uuid "$(as $ADM "select id from public.ascend_people where company_id='$CO' and access='admin'")")
+MP=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,access,manager_id) values ('$CO','mgr@acme.test','Mo Manager','manager','$AP') returning id")")
+check "6 the admin adds a manager" "$MP" "-"
+P1=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','e1@acme.test','Eve One','$MP') returning id")")
+P2=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','e2@acme.test','Eli Two','$MP') returning id")")
+P3=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','e3@acme.test','Ed Three','$AP') returning id")")
+check "7 the admin adds three employees" "$(as $ADM "select count(*) from public.ascend_people where company_id='$CO'")" "5"
+for u in $MGR $E1 $E2 $E3; do as $u "select public.ascend_claim()" >/dev/null; done
+check "8 an employee cannot add a person" "$(as $E1 "insert into public.ascend_people (company_id,email,name) values ('$CO','x@acme.test','X')")" "row-level security"
+check "9 an admin cannot link a sign-in by hand" "$(as $ADM "update public.ascend_people set user_id='$E2' where id='$P3'")" "linked only when"
+check "10 a reporting line cannot loop" "$(as $ADM "update public.ascend_people set manager_id='$P1' where id='$MP'")" "loop"
+check "11 a manager must be in the same company" "$(as $OP "update public.ascend_people set manager_id='$MP' where company_id='$CO2'")" "same company"
+check "12 the whole company reads the directory" "$(as $E3 "select count(*) from public.ascend_people where company_id='$CO'")" "5"
+check "13 another company sees none of Acme's people" "$(as $OTHER "select public.ascend_claim(); select count(*) from public.ascend_people where company_id='$CO'")" "0"
+C1=$(uuid "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','checkin','$P1','$P1','{\"wins\":\"closed two orders\"}') returning id")")
+check "14 an employee writes their own check-in" "$C1" "-"
+check "15 an employee cannot write a check-in for a peer" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','checkin','$P2','$P1','{}')")" "row-level security"
+check "16 no one writes as someone else" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','checkin','$P1','$P2','{}')")" "row-level security"
+check "17 the manager reads their report's check-in" "$(as $MGR "select count(*) from public.ascend_items where kind='checkin'")" "1"
+check "18 the admin two levels up reads it too" "$(as $ADM "select count(*) from public.ascend_items where kind='checkin'")" "1"
+check "19 a peer on another team cannot read it" "$(as $E3 "select count(*) from public.ascend_items where kind='checkin'")" "0"
+check "20 a teammate cannot read it" "$(as $E2 "select count(*) from public.ascend_items where kind='checkin'")" "0"
+R1=$(uuid "$(as $MGR "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','review','$P1','$MP','{\"type\":\"manager\",\"shared\":false,\"rating\":4,\"evidence\":\"Q4 orders\"}') returning id")")
+check "21 a manager writes a review of their report" "$R1" "-"
+check "22 the employee cannot read a review not yet shared" "$(as $E1 "select count(*) from public.ascend_items where kind='review'")" "0"
+check "23 an employee cannot write a manager review of themselves" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','review','$P1','$P1','{\"type\":\"manager\",\"rating\":5}')")" "row-level security"
+check "24 sharing the review bumps its version" "$(as $MGR "update public.ascend_items set data=data||'{\"shared\":true}', version=1 where id='$R1' returning version")" "2"
+check "25 the employee reads it once shared" "$(as $E1 "select count(*) from public.ascend_items where kind='review'")" "1"
+check "26 a stale write is refused" "$(as $ADM "update public.ascend_items set data='{}', version=1 where id='$R1'")" "stale write"
+check "27 a record cannot change its author" "$(as $ADM "update public.ascend_items set author_id='$AP', version=2 where id='$R1'")" "cannot change"
+check "28 the employee cannot edit the manager's review" "$(as $E1 "with u as (update public.ascend_items set data='{}', version=2 where id='$R1' returning 1) select count(*) from u")" "0"
+as $E3 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','praise','$P1','$P3','{\"note\":\"Covered my Friday route\",\"value\":\"Teamwork\"}')" >/dev/null
+as $MGR "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','update','$P1','$MP','{\"type\":\"one-on-one\",\"week\":\"2027-W02\",\"held\":true}')" >/dev/null
+check "28a the manager records a one-on-one held with a report, and the report reads it" "$(as $E1 "select count(*) from public.ascend_items where kind='update'")" "1"
+check "28b a teammate does not read that one-on-one" "$(as $E2 "select count(*) from public.ascend_items where kind='update'")" "0"
+check "28c a report cannot record a one-on-one about their manager" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','update','$MP','$P1','{}')")" "row-level security"
+check "29 recognition is seen across the company" "$(as $E2 "select count(*) from public.ascend_items where kind='praise'")" "1"
+check "30 an employee cannot set a company goal" "$(as $E1 "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','goal','$P1','{\"level\":\"company\",\"title\":\"x\"}')")" "row-level security"
+as $ADM "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','goal','$AP','{\"level\":\"company\",\"title\":\"Fill rate 96%\",\"progress\":40}')" >/dev/null
+check "31 the admin sets a company goal and everyone reads it" "$(as $E2 "select data->>'title' from public.ascend_items where kind='goal'")" "Fill rate 96%"
+as $ADM "select public.ascend_answer_survey('$CO','2027-01',10,4,3,5)" >/dev/null; as $MGR "select public.ascend_answer_survey('$CO','2027-01',9,4,4,4)" >/dev/null
+as $E1 "select public.ascend_answer_survey('$CO','2027-01',10,5,3,5)" >/dev/null; as $E2 "select public.ascend_answer_survey('$CO','2027-01',3,2,2,3)" >/dev/null
+check "32 four answers are held" "$(as $ADM "select held::text||' '||answers||' '||coalesce(enps::text,'null') from public.ascend_survey_results('$CO','2027-01')")" "true 4 null"
+check "33 a second answer in the same round is refused" "$(as $E1 "select public.ascend_answer_survey('$CO','2027-01',0,1,1,1)")" "already answered"
+as $E3 "select public.ascend_answer_survey('$CO','2027-01',8,3,3,3)" >/dev/null
+check "34 five answers: eNPS +40 (3 promoters, 1 detractor of 5)" "$(as $ADM "select held::text||' '||answers||' '||enps from public.ascend_survey_results('$CO','2027-01')")" "false 5 40"
+check "35 an employee cannot read company results" "$(as $E1 "select * from public.ascend_survey_results('$CO','2027-01')")" "for the admin"
+check "36 the manager's team of two is held" "$(as $MGR "select held::text||' '||answers||' of '||invited from public.ascend_survey_results('$CO','2027-01','$MP')")" "true 2 of 2"
+check "37 no one reads the raw answers" "$(as $ADM "select count(*) from public.ascend_survey_answers")" "permission denied"
+check "38 the answer table holds no person" "$(psql -X -t -A -d $DB -c "select count(*) from information_schema.columns where table_name='ascend_survey_answers' and column_name in ('person_id','user_id','author_id')")" "0"
+check "39 DashRite reads no performance record without consent" "$(as $OP "select count(*) from public.ascend_items where company_id='$CO'")" "0"
+as $ADM "update public.ascend_companies set support_access=true where id='$CO'" >/dev/null
+check "40 with the admin's consent DashRite reads them" "$(as $OP "select count(*) from public.ascend_items where company_id='$CO'")" "5"
+check "41 the last admin cannot be demoted" "$(as $ADM "update public.ascend_people set access='employee' where id='$AP'")" "at least one admin"
+check "42 an employee cannot read the trail" "$(as $E1 "select count(*) from public.ascend_log")" "0"
+check "43 the admin reads the trail" "$(as $ADM "select (count(*) > 5)::text from public.ascend_log where company_id='$CO'")" "true"
+check "44 no one rewrites the trail" "$(as $ADM "update public.ascend_log set action='x'")" "permission denied"
+check "45 no one erases the trail" "$(as $OP "delete from public.ascend_log")" "permission denied"
+as $ADM "update public.ascend_people set active=false where id='$P2'" >/dev/null
+check "46 a deactivated person loses access" "$(as $E2 "select count(*) from public.ascend_items")" "0"
+check "47 a person added later links on first sign-in" "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','E4@Acme.test','Flo Four','$MP')" >/dev/null; as $E4 "select public.ascend_claim()")" "1"
+check "48 the manager sees the new report's directory line" "$(as $MGR "select name from public.ascend_people where email='e4@acme.test'")" "Flo Four"
+check "49 a person cannot move to another company" "$(as $OP "update public.ascend_people set company_id='$CO2' where id='$P3'")" "another company"
+check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
+echo "----"; echo "passed $pass, failed $fail"
+[ -n "${KEEP:-}" ] || dropdb $DB
+[ $fail -eq 0 ]
