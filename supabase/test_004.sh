@@ -26,6 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
+for f in 005_ascend_v2.sql 005_ascend_v2.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -108,6 +109,12 @@ check "46 a deactivated person loses access" "$(as $E2 "select count(*) from pub
 check "47 a person added later links on first sign-in" "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','E4@Acme.test','Flo Four','$MP')" >/dev/null; as $E4 "select public.ascend_claim()")" "1"
 check "48 the manager sees the new report's directory line" "$(as $MGR "select name from public.ascend_people where email='e4@acme.test'")" "Flo Four"
 check "49 a person cannot move to another company" "$(as $OP "update public.ascend_people set company_id='$CO2' where id='$P3'")" "another company"
+check "51 a person edits their own title (Item 575)" "$(as $E3 "select public.ascend_update_profile('$CO','Ed Three','Senior Recruiter','Miami')"; as $E3 "select title from public.ascend_people where id='$P3'")" "Senior Recruiter"
+check "52 a person cannot rename someone else through the profile call" "$(as $E3 "select name from public.ascend_people where id='$P1'")" "Eve One"
+check "53 a stranger cannot use the profile call on Acme" "$(as $OTHER "select public.ascend_update_profile('$CO','x',null,null)")" "not a person in this company"
+check "54 the admin renames the company" "$(as $ADM "update public.ascend_companies set name='Acme Staffing Group' where id='$CO' returning name")" "Acme Staffing Group"
+check "55 the admin cannot upgrade their own package" "$(as $ADM "update public.ascend_companies set package='full' where id='$CO2'" >/dev/null; as $OTHER "update public.ascend_companies set package='full' where id='$CO2'")" "set by DashRite"
+check "56 DashRite changes the package" "$(as $OP "update public.ascend_companies set package='momentum' where id='$CO2' returning package")" "momentum"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB
