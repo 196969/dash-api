@@ -153,9 +153,10 @@ begin
 end $$;
 
 -- The product switcher: every company and product this person can open, with plain status words.
-create or replace function public.dash_my_products() returns table(company uuid, company_name text, role text, product text, status text, trial_ends date)
+drop function if exists public.dash_my_products();
+create or replace function public.dash_my_products() returns table(company uuid, company_name text, role text, product text, tier text, status text, trial_ends date)
 language sql stable security definer set search_path = public as $$
-  select x.id, x.name, m.role, e.product,
+  select x.id, x.name, m.role, e.product, e.tier,
          case when e.status = 'trial' and e.trial_ends < current_date then 'lapsed' else e.status end, e.trial_ends
   from public.dash_members m join public.dash_companies x on x.id = m.company join public.dash_entitlements e on e.company = x.id
   where m.email = public.core_me() and m.active order by x.name, e.product $$;
