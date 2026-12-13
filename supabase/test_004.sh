@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 011_ascend_ms_verified.sql 012_ascend_push.sql 012_ascend_push.sql 013_dash_core.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 006_publishing.sql 009_publishing_signup.sql 010_ascend_v5.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 011_ascend_ms_verified.sql 012_ascend_push.sql 012_ascend_push.sql 013_dash_core.sql 020_ascend_v6.sql 020_ascend_v6.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -190,6 +190,39 @@ check "116 an email-link sign-up for a listed person still goes through" "$(psql
 check "117 no browser reads the phone-notification signing key" "$(psql -X -t -A -d $DB -c "select has_table_privilege('authenticated','public.ascend_push_keys','select') or has_table_privilege('anon','public.ascend_push_keys','select')")" "f"
 check "118 no browser reads, adds or removes notification devices" "$(psql -X -t -A -d $DB -c "select has_table_privilege('authenticated','public.ascend_push_subs','select') or has_table_privilege('authenticated','public.ascend_push_subs','insert') or has_table_privilege('authenticated','public.ascend_push_subs','delete')")" "f"
 check "119 there is only ever one signing key" "$(psql -X -t -A -d $DB -c "insert into public.ascend_push_keys(id,public_key,private_key) values (1,'a','b') on conflict do nothing; select count(*) from public.ascend_push_keys where id<>1")" "0"
+# ---- Item 592 · the Ascend additions (020_ascend_v6.sql): time off, 1:1s, acknowledgments, offboarding, HR dates, the safety log, no pay
+TO=$(uuid "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','timeoff','$P1','$P1','{\"hours\":16,\"from\":\"2027-01-11\"}') returning id")")
+check "120 an employee requests time off in hours" "$TO" "-"
+check "121 the request starts as requested" "$(as $E1 "select data->>'status' from public.ascend_items where id='$TO'")" "requested"
+check "122 an employee cannot approve their own time off" "$(as $E1 "update public.ascend_items set data=jsonb_set(data,'{status}','\"approved\"') where id='$TO'")" "Only the manager"
+check "123 an employee cannot request time off already approved" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','timeoff','$P1','$P1','{\"hours\":8,\"from\":\"2027-02-01\",\"status\":\"approved\"}')")" "starts as requested"
+check "124 time off is kept in hours, never zero" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','timeoff','$P1','$P1','{\"hours\":0,\"from\":\"2027-02-01\"}')")" "in hours"
+check "125 the manager approves it" "$(as $MGR "update public.ascend_items set data=jsonb_set(data,'{status}','\"approved\"') where id='$TO' returning data->>'status'")" "approved"
+check "126 a teammate cannot see or decide it" "$(as $E2 "update public.ascend_items set data=jsonb_set(data,'{status}','\"declined\"') where id='$TO' returning id")" ""
+check "127 the year's approved hours read 16" "$(as $E1 "select public.ascend_timeoff_hours('$CO','$P1',2027)")" "16"
+check "128 someone off the reporting line cannot read another's hours" "$(as $E3 "select public.ascend_timeoff_hours('$CO','$P1',2027)")" "read by the person"
+check "129 pay never enters Ascend" "$(as $MGR "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','plan','$P1','$MP','{\"salary\":90000}')")" "Pay and identity"
+check "130 nor an identity number" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','checkin','$P1','$P1','{\"SSN\":\"x\"}')")" "Pay and identity"
+O1=$(uuid "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','oneonone','$P1','$P1','{\"date\":\"2027-01-05\",\"agenda\":[\"priorities\"]}') returning id")")
+check "131 an employee opens their 1:1 agenda" "$O1" "-"
+check "132 the manager adds to it" "$(as $MGR "update public.ascend_items set data=jsonb_set(data,'{agenda}','[\"priorities\",\"hiring\"]') where id='$O1' returning jsonb_array_length(data->'agenda')")" "2"
+check "133 a teammate cannot read it" "$(as $E2 "select count(*) from public.ascend_items where kind='oneonone'")" "0"
+check "134 a person signs a policy for themselves" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','ack','$P1','$P1','{\"policy\":\"Handbook\",\"version\":\"2027.1\"}') returning data ? 'signed_at'")" "t"
+check "135 no one signs for someone else" "$(as $MGR "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','ack','$P1','$MP','{\"policy\":\"Handbook\",\"version\":\"2027.1\"}')")" "row-level security"
+check "136 a signed acknowledgment cannot be changed" "$(as $E1 "update public.ascend_items set data=jsonb_set(data,'{version}','\"0\"') where kind='ack'")" "cannot be changed"
+check "137 the manager starts an offboarding for a report" "$(as $MGR "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','offboard','$P2','$MP','{\"last_day\":\"2027-03-31\"}') returning kind")" "offboard"
+check "138 no one offboards themselves" "$(as $E3 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','offboard','$P3','$P3','{\"last_day\":\"2027-03-31\"}')")" "row-level security"
+DUE=$(date -d "+20 days" +%F)
+check "139 the admin adds a compliance date" "$(as $ADM "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','hrdate','$AP','{\"title\":\"Post the OSHA 300A\",\"due\":\"$DUE\",\"owner\":\"Ann\"}') returning kind")" "hrdate"
+check "140 a manager cannot add one" "$(as $MGR "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','hrdate','$MP','{\"title\":\"x\",\"due\":\"2027-01-01\"}')")" "row-level security"
+check "141 the calendar shows what is due" "$(as $ADM "select count(*) from public.ascend_hr_due('$CO',60)")" "1"
+check "142 the calendar is the admin's" "$(as $E1 "select count(*) from public.ascend_hr_due('$CO',60)")" "for the admin"
+check "143 the admin logs a privacy case and the name is withheld" "$(as $ADM "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','safety','$AP','{\"date\":\"2027-02-03\",\"case_type\":\"injury\",\"outcome\":\"days_away\",\"days_away\":4,\"privacy_case\":true,\"employee\":\"Eve One\"}') returning data->>'employee'")" "Privacy case"
+check "144 a safety entry uses the OSHA 300 columns" "$(as $ADM "insert into public.ascend_items (company_id,kind,author_id,data) values ('$CO','safety','$AP','{\"date\":\"2027-02-03\",\"case_type\":\"cut\",\"outcome\":\"days_away\",\"employee\":\"Ed\"}')")" "OSHA 300 columns"
+check "145 the 300A summary counts the year" "$(as $ADM "select public.ascend_osha_300a('$CO',2027)->>'days_away_cases' || '/' || (public.ascend_osha_300a('$CO',2027)->>'days_away')")" "1/4"
+check "146 an employee cannot read the safety log" "$(as $E1 "select count(*) from public.ascend_items where kind='safety'")" "0"
+check "147 nor the manager" "$(as $MGR "select count(*) from public.ascend_items where kind='safety'")" "0"
+check "148 a deactivated person reads no one's hours" "$(as $E2 "select public.ascend_timeoff_hours('$CO','$P1',2027)")" "read by the person"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB
