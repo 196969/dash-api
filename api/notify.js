@@ -4,17 +4,31 @@
 //   POST /api/notify   { channel: "teams" | "slack", text }  ->  posted to the incoming-webhook address the Chair set in Vercel:
 //        TEAMS_WEBHOOK_URL (a Teams Workflows "post to a channel when a webhook request is received" address) or SLACK_WEBHOOK_URL
 //        (a Slack incoming webhook). The addresses are secrets: they are never returned or logged.
-import { cors, gate, env } from './_ss.js';
+import { cors, gate, env, currentUser } from './_ss.js';
+import { mailReady, run as ascendRun, invite as ascendInvite } from './_ascendmail.js';
 export function teamsBody(text) { return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', contentUrl: null, content: { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] }; }
 export function slackBody(text) { return { text }; }
 const URLS = { teams: () => env('TEAMS_WEBHOOK_URL'), slack: () => env('SLACK_WEBHOOK_URL') };
 const SAFE = { teams: u => /^https:\/\/[a-z0-9.-]+\.(logic\.azure\.com|powerplatform\.com|office\.com|webhook\.office\.com)(:\d+)?\//i.test(u), slack: u => /^https:\/\/hooks\.slack\.com\/services\//.test(u) };
 export default async function handler(req, res) {
   if (cors(req, res, 'GET, POST')) return;
-  if (req.method === 'GET') return res.status(200).json({ ok: true, teams: !!URLS.teams(), slack: !!URLS.slack() });
+  // Item 578 · Dash Ascend's daily reminder run (Vercel schedule, /api/ascend-run). Safe to call any number of times: each send is claimed once.
+  if (req.method === 'GET' && req.query && req.query.run === 'ascend') {
+    if (!mailReady()) return res.status(503).json({ ok: false, error: 'not_configured', what: 'RESEND_API_KEY' });
+    try { const t = await ascendRun(new Date()); res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(Object.assign({ ok: true }, t)); }
+    catch (e) { return res.status(500).json({ ok: false, error: 'run_failed' }); }
+  }
+  if (req.method === 'GET') return res.status(200).json({ ok: true, teams: !!URLS.teams(), slack: !!URLS.slack(), ascendMail: mailReady() });
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'use_post' });
   if (gate(req, res, 20000)) return;
   let b = req.body; if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } } b = b || {};
+  if (String(b.channel || '') === 'ascend-invite') {   // Item 578 · the company admin emails a person their Dash Ascend invite
+    if (!mailReady()) return res.status(503).json({ ok: false, error: 'not_configured', what: 'RESEND_API_KEY' });
+    const user = await currentUser(req); if (!user) return res.status(401).json({ ok: false, error: 'sign_in_needed' });
+    if (!/^[0-9a-f-]{36}$/.test(String(b.company || '')) || !/^[0-9a-f-]{36}$/.test(String(b.person || ''))) return res.status(400).json({ ok: false, error: 'bad_request' });
+    try { const r = await ascendInvite(user, b.company, b.person); return res.status(r.code).json(Object.assign({ ok: r.code === 200 }, r.error ? { error: r.error } : {}, 'sent' in r ? { sent: r.sent } : {}, r.why ? { why: r.why } : {})); }
+    catch (e) { return res.status(500).json({ ok: false, error: 'invite_failed' }); }
+  }
   const ch = String(b.channel || ''); const text = String(b.text || '').trim().slice(0, 3000);
   if (!URLS[ch]) return res.status(400).json({ ok: false, error: 'unknown_channel' });
   if (!text) return res.status(400).json({ ok: false, error: 'no_text' });

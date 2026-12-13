@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -152,6 +152,24 @@ check "82 the hook leaves other Dash sign-ups alone" "$(psql -X -t -A -d $DB -c 
 check "83 a deactivated person cannot sign up again" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e2@acme.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')->'error'->>'http_code'")" "403"
 check "84 a signed-in person cannot call the hook" "$(as $E1 "select public.dash_before_user_created('{}')")" "permission denied"
 check "85 the auth service can call the hook" "$(psql -X -t -A -d $DB -c "select has_function_privilege('supabase_auth_admin','public.dash_before_user_created(jsonb)','execute')")" "t"
+# Item 578 · private feedback, the review cycle, email switches and the send log
+F1=$(uuid "$(as $E3 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','feedback','$P1','$P3','{\"type\":\"given\",\"note\":\"Your handover notes saved me an hour\"}') returning id")")
+check "86 a colleague gives feedback" "$F1" "-"
+check "87 the person reads feedback about them" "$(as $E1 "select count(*) from public.ascend_items where kind='feedback' and person_id='$P1'")" "1"
+check "88 a teammate does not read it" "$(as $E5 "select count(*) from public.ascend_items where kind='feedback'")" "0"
+check "89 their manager reads it" "$(as $MGR "select count(*) from public.ascend_items where kind='feedback'")" "1"
+check "90 no one gives feedback to themselves" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','feedback','$P1','$P1','{}')")" "row-level security"
+check "91 an unknown feedback type is refused" "$(as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','feedback','$P3','$P1','{\"type\":\"rating\"}')")" "row-level security"
+as $E1 "insert into public.ascend_items (company_id,kind,person_id,author_id,data) values ('$CO','feedback','$P3','$P1','{\"type\":\"request\",\"about\":\"My client call on Tuesday\"}')" >/dev/null
+check "92 the colleague asked reads the request" "$(as $E3 "select data->>'about' from public.ascend_items where kind='feedback' and author_id='$P1'")" "client call"
+check "93 the admin opens a review cycle with a due date" "$(as $ADM "update public.ascend_companies set settings=settings||'{\"cycle\":{\"name\":\"H1 2027\",\"due\":\"2027-06-30\"},\"emails\":true}' where id='$CO' returning settings->'cycle'->>'name'")" "H1 2027"
+check "94 a due date that does not exist is refused" "$(as $ADM "update public.ascend_companies set settings=settings||'{\"cycle\":{\"name\":\"H1\",\"due\":\"2027-02-30\"}}' where id='$CO'")" "date/time field value out of range"
+check "95 a cycle with no name is refused" "$(as $ADM "update public.ascend_companies set settings=settings||'{\"cycle\":{\"name\":\" \",\"due\":\"2027-06-30\"}}' where id='$CO'")" "needs a name"
+check "96 the email switch is on or off" "$(as $ADM "update public.ascend_companies set settings=settings||'{\"emails\":\"yes\"}' where id='$CO'")" "on or off"
+check "97 a person turns their own reminders off" "$(as $E1 "select public.ascend_set_reminders('$CO', false)" >/dev/null; as $E1 "select email_reminders::text from public.ascend_people where id='$P1'")" "false"
+check "98 no one in the browser reads the send log" "$(as $ADM "select count(*) from public.ascend_mail_log")" "permission denied"
+check "99 a stranger cannot change Acme reminders" "$(as $OTHER "select public.ascend_set_reminders('$CO', false)")" "not a person in this company"
+check "100 the earlier settings survive the new guard" "$(as $ADM "select settings->>'survey_extra' from public.ascend_companies where id='$CO'")" "growth"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB
