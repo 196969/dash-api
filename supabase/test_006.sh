@@ -25,7 +25,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql 004_ascend.sql 005_ascend_v2.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/006_publishing.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/006_publishing.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 009_publishing_signup.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null 2>&1 || { echo "$f FAILED"; exit 1; }; done
+for f in 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 009_publishing_signup.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 012_ascend_push.sql 013_dash_core.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null 2>&1 || { echo "$f FAILED"; exit 1; }; done
 
 OWN=00000000-0000-0000-0000-00000000000a; STF=00000000-0000-0000-0000-0000000000b1; AU1=00000000-0000-0000-0000-0000000000c1
 AU2=00000000-0000-0000-0000-0000000000c2; OUT=00000000-0000-0000-0000-0000000000d9

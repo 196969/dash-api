@@ -1,6 +1,6 @@
-// What a standalone page needs to offer accounts and subscriptions. The Supabase URL and anon key are public by design;
-// row-level security in supabase/schema.sql is what protects each customer's records. Answers enabled:false until configured.
-import { cors, env, supabaseReady, billingReady, stripePrices, PRODUCTS } from './_ss.js';
+// What a Dash product page needs to offer sign-in and subscriptions. The Supabase URL and anon key are public by design; row-level
+// security (supabase/013_dash_core.sql) is what protects each company's records. No price is sent: prices live in Dash House and Stripe.
+import { cors, env, supabaseReady, billingReady, stripePrices, PRODUCTS, MEMBER_ONLY, TIERS } from './_ss.js';
 
 export default async function handler(req, res) {
   if (cors(req, res, 'GET')) return;
@@ -10,6 +10,8 @@ export default async function handler(req, res) {
     ok: true,
     accounts: supabaseReady() ? { enabled: true, supabaseUrl: env('SUPABASE_URL'), supabaseAnonKey: env('SUPABASE_ANON_KEY'), microsoft: env('MICROSOFT_SIGNIN') === 'on' } : { enabled: false },   /* Item 579: Microsoft sign-in shows once the Chair switches it on */
     billing: { enabled: billingReady() },
-    products: Object.fromEntries(Object.entries(PRODUCTS).map(([k, p]) => [k, { name: p.name, monthly: p.monthly, members: p.members || [k], onSale: billingReady() && Boolean(prices[k]) }])),
+    trialDays: 14,
+    products: Object.fromEntries(Object.entries(PRODUCTS).map(([k, p]) => [k, { name: p.name, address: p.origin, trial: true, tiers: TIERS, onSale: billingReady() && TIERS.some(t => Boolean(prices[k + ':' + t])) }])
+      .concat(Object.entries(MEMBER_ONLY).map(([k, p]) => [k, { name: p.name, address: p.origin, trial: false, invitationOnly: true, onSale: false }]))),
   });
 }

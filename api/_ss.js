@@ -5,26 +5,23 @@ import crypto from 'node:crypto';
 
 export const env = (k, d) => process.env[k] || d;
 
-// The self-serve price list approved by the Chair on 27 Nov 2026 (dollars a month, five users included).
+// Item 585 · the Dash family's customer products (Master Standalone Build Brief, Revision 2, approved 13 Dec 2026). No price is kept
+// here or sent to a browser: prices live in Dash House and in Stripe (STRIPE_PRICES maps "product:tier" to a Stripe price id).
+// Dash Mentorship is invitation only and is not sold through checkout.
+export const TIERS = ['starter', 'growth', 'pro'];
 export const PRODUCTS = {
-  books: { name: 'Dash Books', monthly: 69 },
-  command: { name: 'Dash Command', monthly: 59 },
-  growth: { name: 'Dash Growth', monthly: 79 },
-  projects: { name: 'Dash Operations', monthly: 49 },
-  people: { name: 'Dash People', monthly: 69 },
-  learn: { name: 'Dash Learn', monthly: 69 },
-  portal: { name: 'Dash Client Portal', monthly: 49 },
-  legal: { name: 'Dash Legal', monthly: 39 },
-  acquisitions: { name: 'Dash Deals', monthly: 149 },
-  connectors: { name: 'Dash Systems', monthly: 29 },
-  essentials: { name: 'Essentials bundle', monthly: 149, members: ['books', 'command', 'portal'] },
-  professional: { name: 'Professional bundle', monthly: 299, members: ['books', 'command', 'portal', 'growth', 'people', 'projects', 'learn', 'legal', 'connectors'] },
-  rite: { name: 'RITE Edition bundle', monthly: 399, members: ['books', 'command', 'growth', 'projects', 'people', 'learn', 'portal', 'legal', 'acquisitions', 'connectors'] },
+  crm: { name: 'Dash CRM', origin: 'https://crm.dashriteadvisory.com' },
+  ascend: { name: 'Dash Ascend', origin: 'https://ascend.dashriteadvisory.com' },
+  books: { name: 'Dash Books', origin: 'https://books.dashriteadvisory.com' },
+  legal: { name: 'Dash Legal', origin: 'https://legal.dashriteadvisory.com' },
+  portal: { name: 'Dash Client Portal', origin: 'https://portal.dashriteadvisory.com' },
+  learn: { name: 'Dash Learning and Development', origin: 'https://learn.dashriteadvisory.com' },
 };
+export const MEMBER_ONLY = { mentor: { name: 'Dash Mentorship', origin: 'https://mentor.dashriteadvisory.com' } };
 export const ACTIVE = ['active', 'trialing'];
 
 export const ASCEND_ORIGIN = 'https://ascend.dashriteadvisory.com';   // Item 579: Dash Ascend's own address
-export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); return l.includes(ASCEND_ORIGIN) ? l : l.concat([ASCEND_ORIGIN]); }
+export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); const own = Object.values(PRODUCTS).concat(Object.values(MEMBER_ONLY)).map(p => p.origin); own.forEach(o => { if (!l.includes(o)) l.push(o); }); return l; }   /* Item 585: every family address is allowed by default */
 
 // Item 508 · the lock on endpoints that spend money (Claude and ElevenLabs): the request must come from an allowed
 // site, stay under a size cap and under a per-minute count for its address. A script can forge an Origin header, so
@@ -121,9 +118,15 @@ export function safeReturn(url) {
   try { const u = new URL(url); return origins().includes(u.origin) ? u.toString() : null; } catch (e) { return null; }
 }
 
-// Which standalones a list of subscription rows unlocks (bundles expand to their members).
-export function entitlementsFrom(rows) {
-  const out = new Set();
-  (rows || []).filter(r => ACTIVE.includes(r.status)).forEach(r => { const p = PRODUCTS[r.product]; if (!p) return; (p.members || [r.product]).forEach(m => out.add(m)); });
-  return [...out].sort();
+// Item 585 · which products a person can open, read from Dash Core rows: a live trial or an active subscription.
+export function entitlementsFrom(rows, today) {
+  const d = today || new Date().toISOString().slice(0, 10);
+  return (rows || []).filter(r => r && (r.status === 'active' || (r.status === 'trial' && String(r.trial_ends || '') >= d)))
+    .map(r => r.company + ':' + r.product).sort();
+}
+// Stripe subscription status to the Dash Core word.
+export function coreStatus(stripeStatus, deleted) {
+  if (deleted || stripeStatus === 'canceled' || stripeStatus === 'incomplete_expired') return 'cancelled';
+  if (ACTIVE.includes(stripeStatus)) return 'active';
+  return 'lapsed';
 }

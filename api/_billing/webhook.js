@@ -1,6 +1,7 @@
-// Stripe webhook: records each subscription's status against the customer, so the database can unlock or lock access.
+// Stripe webhook: records each subscription's status against the company in Dash Core (Item 585), so the database unlocks or locks
+// the product. Only this server, with the service-role key, writes dash_entitlements; a browser never can.
 // The signature is verified on the raw body before anything is read or written.
-import { env, billingReady, notConfigured, rawBody, verifyStripe, rest, PRODUCTS } from '../_ss.js';
+import { env, billingReady, notConfigured, rawBody, verifyStripe, rest, PRODUCTS, TIERS, coreStatus } from '../_ss.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -15,14 +16,12 @@ export default async function handler(req, res) {
   try {
     if (EVENTS.includes(ev.type)) {
       const s = ev.data.object; const m = s.metadata || {};
-      if (!m.user_id || !PRODUCTS[m.product]) return res.status(200).json({ ok: true, skipped: 'no_dash_metadata' });
-      const item = s.items && s.items.data && s.items.data[0];
-      const end = s.current_period_end || (item && item.current_period_end) || null;
-      await rest('subscriptions?on_conflict=stripe_subscription_id', {
+      if (!/^[0-9a-f-]{36}$/.test(String(m.company || '')) || !PRODUCTS[m.product]) return res.status(200).json({ ok: true, skipped: 'no_dash_metadata' });
+      await rest('dash_entitlements?on_conflict=company,product', {
         method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: [{ stripe_subscription_id: s.id, stripe_customer_id: s.customer, user_id: m.user_id, product: m.product,
-          status: ev.type === 'customer.subscription.deleted' ? 'canceled' : s.status,
-          current_period_end: end ? new Date(end * 1000).toISOString() : null, updated_at: new Date().toISOString() }],
+        body: [{ company: m.company, product: m.product, tier: TIERS.includes(m.tier) ? m.tier : 'growth',
+          status: coreStatus(s.status, ev.type === 'customer.subscription.deleted'),
+          stripe_customer: s.customer, stripe_subscription: s.id, updated_at: new Date().toISOString() }],
       });
     }
     res.status(200).json({ ok: true });
