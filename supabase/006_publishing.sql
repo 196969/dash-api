@@ -1,5 +1,5 @@
 -- Item 576 · Dash Publishing, the standalone software (13 Dec 2026). Runs after schema.sql and 002 to 005, in the Supabase SQL
--- editor of the same project. Chair ruling 13 Dec 2026: Dash Publishing LLC stays outside the Dash CRM (Rulebook MB19) and gets its
+-- editor of the same project. Chair ruling 13 Dec 2026: Dash Publishing LLC stays outside the Dash House (Rulebook MB19) and gets its
 -- own standalone in the Dash family, built the way Dash Ascend was (app-publishing.html): its own sign-in, its own records, nothing
 -- shared with DashRite's firm book. When the LLC moves to a project of its own, these tables move with it unchanged.
 --

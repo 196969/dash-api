@@ -1,4 +1,4 @@
-// Item 560 · the model layer for Dash CRM · A World-Class ERP Software Program, served through /api/intent by kind (the Hobby plan allows twelve functions):
+// Item 560 · the model layer for Dash House · A World-Class ERP Software Program, served through /api/intent by kind (the Hobby plan allows twelve functions):
 //   kind "draft": a correspondence draft in the house standard. Drafts only; nothing is sent from here or from Dash.
 //   kind "find":  an answer drawn only from the Rulebook lines Dash sends, citing their IDs; with nothing that answers, it says so.
 //   kind "ocr":   a receipt photo read into merchant, date, total, tax and category. Read only; nothing is posted to the books.

@@ -1,6 +1,6 @@
 -- Item 579 · Dash Ascend: onboarding details, team channels and Microsoft sign-in (13 Dec 2026). Runs after 009_publishing_signup.sql (keeps its Dash Publishing branch). Re-runnable.
 -- 1. Worker details on each person: worker type, schedule, work mode, start date. Never pay and never a birth date: pay lives in
---    the Dash CRM's payroll, and age has no place in a performance system.
+--    the Dash House's payroll, and age has no place in a performance system.
 -- 2. Team channels: a company admin connects a Microsoft Teams or Slack channel. The address is a secret: it is written through a
 --    function and read only by DashRite's server. Channel posts carry counts, never a person's words or who missed.
 -- 3. The invite-only hook now also covers sign-ups through Microsoft: they too must be on a company list.
