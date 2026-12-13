@@ -1,4 +1,4 @@
--- Item 576 · Dash Publishing on the Standalone Standard (part 10, invite-only sign-up), 13 Dec 2026. Runs after 007_ascend_v3.sql.
+-- Item 576 · Dash Publishing on the Standalone Standard (part 10, invite-only sign-up), 13 Dec 2026. Runs after 008_ascend_v4.sql.
 -- The Before User Created hook (dash_before_user_created, 007) now also answers for Dash Publishing: a sign-up the page marks with
 -- user_metadata.app = 'publishing' is created only for the operator or a person a house owner has added. Dash Ascend's branch is
 -- unchanged, word for word; every other sign-up passes as before.

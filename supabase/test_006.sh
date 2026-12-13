@@ -25,7 +25,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql 004_ascend.sql 005_ascend_v2.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/006_publishing.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/006_publishing.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 007_ascend_v3.sql 008_publishing_signup.sql 008_publishing_signup.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null 2>&1 || { echo "$f FAILED"; exit 1; }; done
+for f in 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 009_publishing_signup.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null 2>&1 || { echo "$f FAILED"; exit 1; }; done
 
 OWN=00000000-0000-0000-0000-00000000000a; STF=00000000-0000-0000-0000-0000000000b1; AU1=00000000-0000-0000-0000-0000000000c1
 AU2=00000000-0000-0000-0000-0000000000c2; OUT=00000000-0000-0000-0000-0000000000d9
@@ -91,7 +91,7 @@ check "37 staff cannot read the trail" "$(as $STF "select count(*) from public.p
 check "38 the owner records the EIN as on file, never the number" "$(as $OWN "select column_name from information_schema.columns where table_name='pub_houses' and column_name like '%ein%'")" "ein_on_file"
 check "39 a title cannot carry a title_id" "$(as $OWN "insert into public.pub_items (house_id,kind,title_id,entered_by,data) values ('$H','title','$T1','$ME','{\"title\":\"Y\"}')")" "violates check constraint"
 check "40 a royalty without a title is refused" "$(as $OWN "insert into public.pub_items (house_id,kind,entered_by,data) values ('$H','sale','$ME','{\"amount\":1,\"period\":\"2026-12\",\"units\":1}')")" "violates check constraint"
-# Invite-only sign-up (Item 577 part 10, 008_publishing_signup.sql): the Before User Created hook, called as Supabase Auth calls it
+# Invite-only sign-up (Item 577 part 10, 009_publishing_signup.sql): the Before User Created hook, called as Supabase Auth calls it
 hk(){ psql -X -q -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"$1\",\"user_metadata\":{\"app\":\"$2\"}}}'::jsonb)" 2>&1; }
 check "41 a Publishing sign-up off every list is refused" "$(hk nobody@else.test publishing)" "not on a Dash Publishing house list"
 check "42 a person the owner added may sign up" "$(hk ann@pub.test publishing)" "{}"
