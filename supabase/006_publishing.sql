@@ -16,7 +16,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.pub_operators (
   email text primary key check (email = lower(email))
 );
-insert into public.pub_operators (email) values ('timothyedick@outlook.com') on conflict do nothing;   -- the Chair's own address, kept apart from DashRite's
+insert into public.pub_operators (email) values ('tedick@dashriteadvisory.com') on conflict do nothing;   -- the Chair's work address (Chair ruling, 13 Dec 2026)
 
 create table if not exists public.pub_houses (
   id          uuid primary key default gen_random_uuid(),

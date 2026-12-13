@@ -29,7 +29,7 @@ for f in 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 009_publi
 
 OWN=00000000-0000-0000-0000-00000000000a; STF=00000000-0000-0000-0000-0000000000b1; AU1=00000000-0000-0000-0000-0000000000c1
 AU2=00000000-0000-0000-0000-0000000000c2; OUT=00000000-0000-0000-0000-0000000000d9
-declare -A MAIL=([$OWN]=TimothyEdick@outlook.com [$STF]=editor@pub.test [$AU1]=ann@pub.test [$AU2]=bo@pub.test [$OUT]=stranger@else.test)
+declare -A MAIL=([$OWN]=TEdick@dashriteadvisory.com [$STF]=editor@pub.test [$AU1]=ann@pub.test [$AU2]=bo@pub.test [$OUT]=stranger@else.test)
 pick(){ if grep -q ERROR <<<"$1"; then grep ERROR <<<"$1" | head -1; else grep -v '^$' <<<"$1" | tail -1; fi; }
 as(){ local who=$1; shift; pick "$($P -t -A -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$who'; set local request.jwt.claim.email = '$(tr A-Z a-z <<<"${MAIL[$who]}")'; $*; commit;" 2>&1)"; }
 anon(){ pick "$($P -t -A -c "begin; set local role anon; $*; commit;" 2>&1)"; }
@@ -39,7 +39,7 @@ check(){ local name=$1 got=$2 want=$3; if [[ "$got" == *"$want"* ]]; then pass=$
 
 check "1 a signed-out visitor sees no house" "$(anon "select count(*) from public.pub_houses")" "permission denied"
 check "2 someone who is not the operator cannot set up a house" "$(as $STF "select public.pub_create_house('X','X','editor@pub.test','Ed')")" "Only the operator"
-H=$(uuid "$(as $OWN "select public.pub_create_house('Dash Publishing LLC','Dash Publishing','timothyedick@outlook.com','Timothy A. Edick')")")
+H=$(uuid "$(as $OWN "select public.pub_create_house('Dash Publishing LLC','Dash Publishing','tedick@dashriteadvisory.com','Timothy A. Edick')")")
 check "3 the operator sets up the house and is its owner at once" "$(as $OWN "select role from public.pub_people where house_id='$H' and user_id='$OWN'")" "owner"
 ME=$(uuid "$(as $OWN "select id from public.pub_people where house_id='$H' and role='owner'")")
 SP=$(uuid "$(as $OWN "insert into public.pub_people (house_id,email,name,role) values ('$H','Editor@pub.test','Eda Editor','staff') returning id")")
@@ -95,7 +95,7 @@ check "40 a royalty without a title is refused" "$(as $OWN "insert into public.p
 hk(){ psql -X -q -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"$1\",\"user_metadata\":{\"app\":\"$2\"}}}'::jsonb)" 2>&1; }
 check "41 a Publishing sign-up off every list is refused" "$(hk nobody@else.test publishing)" "not on a Dash Publishing house list"
 check "42 a person the owner added may sign up" "$(hk ann@pub.test publishing)" "{}"
-check "43 the operator may sign up" "$(hk timothyedick@outlook.com publishing)" "{}"
+check "43 the operator may sign up" "$(hk tedick@dashriteadvisory.com publishing)" "{}"
 check "44 a removed person may not sign up" "$(as $OWN "update public.pub_people set active=false where id='$A2'" >/dev/null; hk bo@pub.test publishing)" "not on a Dash Publishing house list"
 check "45 Dash Ascend's rule is unchanged" "$(hk nobody@else.test ascend)" "not on a Dash Ascend company list"
 check "46 a sign-up with no app mark passes as before" "$(hk nobody@else.test '')" "{}"
