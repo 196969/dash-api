@@ -1,4 +1,4 @@
--- Item 579 · Dash Ascend: onboarding details, team channels and Microsoft sign-in (13 Dec 2026). Runs after 008_ascend_v4.sql. Re-runnable.
+-- Item 579 · Dash Ascend: onboarding details, team channels and Microsoft sign-in (13 Dec 2026). Runs after 009_publishing_signup.sql (keeps its Dash Publishing branch). Re-runnable.
 -- 1. Worker details on each person: worker type, schedule, work mode, start date. Never pay and never a birth date: pay lives in
 --    the Dash CRM's payroll, and age has no place in a performance system.
 -- 2. Team channels: a company admin connects a Microsoft Teams or Slack channel. The address is a secret: it is written through a
@@ -76,13 +76,25 @@ declare em text := lower(coalesce(event->'user'->>'email', ''));
         app text := coalesce(event->'user'->'user_metadata'->>'app', '');
         provider text := coalesce(event->'user'->'app_metadata'->>'provider', '');
 begin
-  if app <> 'ascend' and provider <> 'azure' then return '{}'::jsonb; end if;
-  if exists (select 1 from public.ascend_operators o where o.email = em)
-     or exists (select 1 from public.ascend_people p where p.email = em and p.active) then
-    return '{}'::jsonb;
+  -- Dash Publishing's branch (009_publishing_signup.sql), kept word for word.
+  if app = 'publishing' then
+    if exists (select 1 from public.pub_operators o where o.email = em)
+       or exists (select 1 from public.pub_people p where p.email = em and p.active) then
+      return '{}'::jsonb;
+    end if;
+    return jsonb_build_object('error', jsonb_build_object('http_code', 403,
+      'message', 'This email is not on a Dash Publishing house list. Ask the house owner to add you.'));
   end if;
-  return jsonb_build_object('error', jsonb_build_object('http_code', 403,
-    'message', 'This email is not on a Dash Ascend company list. Ask your company admin to add you.'));
+  -- Dash Ascend: email links marked app = ascend, and every Microsoft sign-in (only Ascend offers Microsoft).
+  if app = 'ascend' or provider = 'azure' then
+    if exists (select 1 from public.ascend_operators o where o.email = em)
+       or exists (select 1 from public.ascend_people p where p.email = em and p.active) then
+      return '{}'::jsonb;
+    end if;
+    return jsonb_build_object('error', jsonb_build_object('http_code', 403,
+      'message', 'This email is not on a Dash Ascend company list. Ask your company admin to add you.'));
+  end if;
+  return '{}'::jsonb;
 end $$;
 revoke execute on function public.dash_before_user_created(jsonb) from anon, authenticated, public;
 do $$ begin
