@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql 008_ascend_v4.sql 008_ascend_v4.sql 009_ascend_v5.sql 009_ascend_v5.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -170,6 +170,18 @@ check "97 a person turns their own reminders off" "$(as $E1 "select public.ascen
 check "98 no one in the browser reads the send log" "$(as $ADM "select count(*) from public.ascend_mail_log")" "permission denied"
 check "99 a stranger cannot change Acme reminders" "$(as $OTHER "select public.ascend_set_reminders('$CO', false)")" "not a person in this company"
 check "100 the earlier settings survive the new guard" "$(as $ADM "select settings->>'survey_extra' from public.ascend_companies where id='$CO'")" "growth"
+# Item 579 · worker details, team channels, Microsoft sign-ups in the hook
+check "101 the admin records a contractor's details" "$(as $ADM "update public.ascend_people set worker_type='contractor', schedule='full-time', work_mode='remote', start_date='2026-12-13' where id='$P3' returning worker_type||' '||work_mode")" "contractor remote"
+check "102 an unknown worker type is refused" "$(as $ADM "update public.ascend_people set worker_type='intern' where id='$P3'")" "worker_type_check"
+check "103 there is no pay or birth date column on a person" "$(psql -X -t -A -d $DB -c "select count(*) from information_schema.columns where table_name='ascend_people' and (column_name ~ '^(pay.*|.*rate|wage.*|salary.*|birth.*|dob|age)$')")" "0"
+check "104 an employee cannot connect a channel" "$(as $E1 "select public.ascend_set_channel('$CO','teams','https://x.webhook.office.com/a')")" "Only the company admin"
+check "105 an address that is not Teams is refused" "$(as $ADM "select public.ascend_set_channel('$CO','teams','https://evil.example/hook')")" "not a Teams workflow"
+check "106 the admin connects Teams" "$(as $ADM "select public.ascend_set_channel('$CO','teams','https://prod-1.westus.logic.azure.com/workflows/abc')")" "t"
+check "107 the status shows connected, never the address" "$(as $ADM "select public.ascend_channel_status('$CO')::text")" '"teams": true'
+check "108 no one in the browser reads a channel address" "$(as $ADM "select count(*) from public.ascend_channels")" "permission denied"
+check "109 an empty address disconnects" "$(as $ADM "select public.ascend_set_channel('$CO','teams','')" >/dev/null; as $ADM "select public.ascend_channel_status('$CO')::text")" '"teams": false'
+check "110 a Microsoft sign-up for an unlisted email is refused" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"stranger@x.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')->'error'->>'http_code'")" "403"
+check "111 a Microsoft sign-up for a listed person goes through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e6@acme.test\",\"app_metadata\":{\"provider\":\"azure\"}}}')")" "{}"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB

@@ -4,7 +4,7 @@
 // so however often the run is called, a person gets each reminder at most once.
 import { env, rest } from './_ss.js';
 
-export const APP = () => env('ASCEND_APP_URL', 'https://196969.github.io/dash-app-/app-ascend.html');
+export const APP = () => env('ASCEND_APP_URL', 'https://ascend.dashriteadvisory.com/');
 export const FROM = () => env('ASCEND_MAIL_FROM', 'Dash Ascend <ascend@mail.dashriteadvisory.com>');
 export const REPLY = () => env('ASCEND_MAIL_REPLY', 'TEdick@dashriteadvisory.com');
 export const mailReady = () => Boolean(env('RESEND_API_KEY') && env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
@@ -78,6 +78,31 @@ async function deliver(item) {
   catch (e) { await unclaim(item.company.id, item.person.id, item.kind, item.period); return 'failed'; }
 }
 
+// Item 579 · the Friday team-channel post: counts only, never a person's words or who missed. Once a company a week.
+export function digest(now, company, people, checkins, ones) {
+  const act = people.filter(p => p.company_id === company.id && p.active);
+  const ids = new Set(act.map(p => p.id)); const wk = isoWeek(now);
+  const ci = new Set(checkins.filter(c => c.company_id === company.id && ids.has(c.person_id)).map(c => c.person_id)).size;
+  const held = new Set(ones.filter(o => o.company_id === company.id && ids.has(o.person_id)).map(o => o.person_id)).size;
+  return 'Dash Ascend \u00b7 ' + company.name + ' \u00b7 week ' + wk.split('-W')[1] + ': ' + ci + ' of ' + act.length + ' check-ins are in, and ' + held + ' one-on-one' + (held === 1 ? '' : 's') + ' held. Check-ins close at the end of today. ' + APP();
+}
+function channelBody(kind, text) { return kind === 'teams' ? { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', contentUrl: null, content: { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] } : { text }; }
+async function channelRun(now, companies, people, checkins) {
+  if (now.getUTCDay() !== 5) return 0;
+  const wk = isoWeek(now); let posted = 0;
+  const chans = await rest('ascend_channels?select=company_id,kind,url');
+  if (!chans || !chans.length) return 0;
+  const ones = await rest('ascend_items?kind=eq.update&data->>type=eq.one-on-one&data->>week=eq.' + wk + '&select=company_id,person_id');
+  for (const ch of chans) {
+    const co = companies.find(c => c.id === ch.company_id); if (!co) continue;
+    const got = await rest('ascend_channel_log?on_conflict=company_id,kind,period', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: [{ company_id: co.id, kind: ch.kind, period: wk }] });
+    if (!Array.isArray(got) || got.length !== 1) continue;
+    try { const r = await fetch(ch.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(channelBody(ch.kind, digest(now, co, people, checkins, ones))) }); if (!r.ok) throw new Error('refused'); posted++; }
+    catch (e) { await rest('ascend_channel_log?company_id=eq.' + co.id + '&kind=eq.' + ch.kind + '&period=eq.' + wk, { method: 'DELETE' }).catch(() => {}); }
+  }
+  return posted;
+}
+
 export async function run(now) {
   const wk = isoWeek(now); const round = ymd(now).slice(0, 7); const since = new Date(now.getTime() - 40 * 86400000).toISOString();
   const [companies, people, checkins, taken, selfs, log] = await Promise.all([
@@ -90,7 +115,8 @@ export async function run(now) {
   ]);
   const items = plan(now, { companies, people, checkins, taken, selfs, log });
   const tally = { planned: items.length, sent: 0, already: 0, failed: 0 };
-  for (const it of items) tally[await deliver(it)]++;
+  if (env('RESEND_API_KEY')) { for (const it of items) tally[await deliver(it)]++; } else tally.mail = 'not_configured';
+  tally.channels = await channelRun(now, companies, people, checkins).catch(() => 0);
   return tally;
 }
 

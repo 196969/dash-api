@@ -23,7 +23,8 @@ export const PRODUCTS = {
 };
 export const ACTIVE = ['active', 'trialing'];
 
-export function origins() { return env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); }
+export const ASCEND_ORIGIN = 'https://ascend.dashriteadvisory.com';   // Item 579: Dash Ascend's own address
+export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); return l.includes(ASCEND_ORIGIN) ? l : l.concat([ASCEND_ORIGIN]); }
 
 // Item 508 · the lock on endpoints that spend money (Claude and ElevenLabs): the request must come from an allowed
 // site, stay under a size cap and under a per-minute count for its address. A script can forge an Origin header, so

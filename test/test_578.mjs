@@ -30,13 +30,16 @@ const L = M.layout('Title <x>', ['Line & one'], { label: 'Open', url: 'https://x
 ok(L.html.includes('Title &lt;x&gt;') && L.html.includes('Line &amp; one') && L.text.includes('Open: https://x.test/?a=1&b=2') && L.html.includes('#0D1526'), 'the layout escapes text, carries the DashRite band and a plain-text twin');
 
 // The run and the invite against stand-ins
-const LOG = []; const SENT = [];
+const LOG = []; const SENT = []; const CLOG = []; const POSTS = [];
 const srv = http.createServer((req, res) => { let b = []; req.on('data', c => b.push(c)); req.on('end', () => {
   const u = new URL(req.url, 'http://x'); const body = b.length ? JSON.parse(Buffer.concat(b).toString()) : null; res.setHeader('content-type', 'application/json');
   if (u.pathname === '/emails') { SENT.push(body); res.end(JSON.stringify({ id: 'em' + SENT.length })); return; }
+  if (u.pathname === '/teams') { POSTS.push(body); res.end('1'); return; }
   const t = u.pathname.replace('/rest/v1/', '');
   if (t === 'ascend_mail_log' && req.method === 'POST') { const r = body[0]; const k = [r.company_id, r.person_id, r.kind, r.period].join('|'); if (LOG.includes(k)) { res.end('[]'); return; } LOG.push(k); res.end(JSON.stringify([r])); return; }
   if (t === 'ascend_mail_log') { res.end('[]'); return; }
+  if (t === 'ascend_channels') { res.end(JSON.stringify([{ company_id: 'c1', kind: 'teams', url: base + '/teams' }])); return; }
+  if (t === 'ascend_channel_log' && req.method === 'POST') { const r = body[0]; const k = r.company_id + '|' + r.kind + '|' + r.period; if (CLOG.includes(k)) { res.end('[]'); return; } CLOG.push(k); res.end(JSON.stringify([r])); return; }
   if (t === 'ascend_companies') { res.end(JSON.stringify(u.searchParams.get('id') ? [C1] : [C1, C2])); return; }
   if (t === 'ascend_people') { if (u.searchParams.get('access') === 'eq.admin') { res.end(JSON.stringify(u.searchParams.get('user_id') === 'eq.u1' ? [{ id: 'a' }] : [])); return; } if (u.searchParams.get('id')) { res.end(JSON.stringify(P.filter(p => 'eq.' + p.id === u.searchParams.get('id')))); return; } res.end(JSON.stringify(P)); return; }
   if (t === 'ascend_items') { res.end(JSON.stringify(u.searchParams.get('kind') === 'eq.checkin' ? [{ company_id: 'c1', person_id: 'b' }] : [{ company_id: 'c1', person_id: 'a', cycle: 'H1 2027' }])); return; }
@@ -45,9 +48,11 @@ const srv = http.createServer((req, res) => { let b = []; req.on('data', c => b.
 await new Promise(r => srv.listen(0, r)); const base = 'http://127.0.0.1:' + srv.address().port;
 process.env.SUPABASE_URL = base; process.env.SUPABASE_SERVICE_ROLE_KEY = 'svc'; process.env.RESEND_API_KEY = 'test-resend'; process.env.RESEND_BASE = base;
 let t = await M.run(fri);
+ok(t.channels === 1 && POSTS.length === 1 && /Acme Staffing/.test(JSON.stringify(POSTS[0])) && /1 of 4 check-ins are in/.test(JSON.stringify(POSTS[0])), 'Item 579: Friday posts one count-only line to the Teams channel (' + JSON.stringify(POSTS[0] || t).slice(0, 220) + ')');
+ok(!/Bo Done|Ann Admin|Cy Off|Di New/.test(JSON.stringify(POSTS)), 'Item 579 PLANT: the channel post names no one');
 ok(t.sent === 2 && SENT.length === 2, 'the Friday run sends two emails (' + JSON.stringify(t) + ')');
 ok(SENT.every(s => s.from === 'Dash Ascend <ascend@mail.dashriteadvisory.com>' && s.reply_to === 'TEdick@dashriteadvisory.com'), 'from DashRite’s sending domain, replies to the Chair');
-t = await M.run(fri); ok(t.sent === 0 && t.already === 2 && SENT.length === 2, 'PLANT: a second run the same day sends nothing more (' + JSON.stringify(t) + ')');
+t = await M.run(fri); ok(t.channels === 0 && POSTS.length === 1, 'Item 579: the channel gets one post a week'); ok(t.sent === 0 && t.already === 2 && SENT.length === 2, 'PLANT: a second run the same day sends nothing more (' + JSON.stringify(t) + ')');
 let r = await M.invite({ id: 'u2' }, 'c1', 'd'); ok(r.code === 403, 'PLANT: someone who is not the admin cannot send an invite');
 r = await M.invite({ id: 'u1' }, 'c1', 'd'); ok(r.code === 200 && r.sent === true && SENT[SENT.length - 1].to[0] === 'di@acme.test' && /Dash Ascend at Acme Staffing/.test(SENT[SENT.length - 1].subject), 'the admin invites Di (' + JSON.stringify(r) + ')');
 r = await M.invite({ id: 'u1' }, 'c1', 'd'); ok(r.code === 200 && r.sent === false, 'a second invite the same day is not sent');

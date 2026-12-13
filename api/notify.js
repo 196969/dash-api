@@ -14,7 +14,7 @@ export default async function handler(req, res) {
   if (cors(req, res, 'GET, POST')) return;
   // Item 578 · Dash Ascend's daily reminder run (Vercel schedule, /api/ascend-run). Safe to call any number of times: each send is claimed once.
   if (req.method === 'GET' && req.query && req.query.run === 'ascend') {
-    if (!mailReady()) return res.status(503).json({ ok: false, error: 'not_configured', what: 'RESEND_API_KEY' });
+    if (!env('SUPABASE_URL') || !env('SUPABASE_SERVICE_ROLE_KEY')) return res.status(503).json({ ok: false, error: 'not_configured', what: 'SUPABASE' });
     try { const t = await ascendRun(new Date()); res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(Object.assign({ ok: true }, t)); }
     catch (e) { return res.status(500).json({ ok: false, error: 'run_failed' }); }
   }

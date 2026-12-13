@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({
     ok: true,
-    accounts: supabaseReady() ? { enabled: true, supabaseUrl: env('SUPABASE_URL'), supabaseAnonKey: env('SUPABASE_ANON_KEY') } : { enabled: false },
+    accounts: supabaseReady() ? { enabled: true, supabaseUrl: env('SUPABASE_URL'), supabaseAnonKey: env('SUPABASE_ANON_KEY'), microsoft: env('MICROSOFT_SIGNIN') === 'on' } : { enabled: false },   /* Item 579: Microsoft sign-in shows once the Chair switches it on */
     billing: { enabled: billingReady() },
     products: Object.fromEntries(Object.entries(PRODUCTS).map(([k, p]) => [k, { name: p.name, monthly: p.monthly, members: p.members || [k], onSale: billingReady() && Boolean(prices[k]) }])),
   });
