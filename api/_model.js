@@ -2,10 +2,13 @@
 //   kind "draft": a correspondence draft in the house standard. Drafts only; nothing is sent from here or from Dash.
 //   kind "find":  an answer drawn only from the Rulebook lines Dash sends, citing their IDs; with nothing that answers, it says so.
 //   kind "ocr":   a receipt photo read into merchant, date, total, tax and category. Read only; nothing is posted to the books.
+//   kind "ascend": Ascend Assist (Item 576): a draft of review evidence or a one-on-one agenda from notes the page sends with names
+//                  removed. Drafts only: never a rating, a ranking or a decision. Off in a company until its admin switches it on.
 // Routing: find and ocr use ANTHROPIC_MODEL (default claude-haiku-5-5); draft uses ANTHROPIC_DRAFT_MODEL (default claude-sonnet-5-5).
 // The cost meter: every answer carries the provider's usage (input and output tokens). No money figure is produced here.
-const MAX_OUT = { draft: 1200, find: 600, ocr: 400 };
-export function routeModel(kind, env) { return kind === 'draft' ? (env.ANTHROPIC_DRAFT_MODEL || 'claude-sonnet-5-5') : (env.ANTHROPIC_MODEL || 'claude-haiku-5-5'); }
+const MAX_OUT = { draft: 1200, find: 600, ocr: 400, ascend: 700 };
+export const ASCEND_PURPOSES = { review: 'review evidence for a manager review: what the person did and the results, in short plain sentences', agenda: 'an agenda for a 15-minute one-on-one: wins, priorities, what is in the way, one piece of feedback each way, then actions' };
+export function routeModel(kind, env) { return kind === 'draft' || kind === 'ascend' ? (env.ANTHROPIC_DRAFT_MODEL || 'claude-sonnet-5-5') : (env.ANTHROPIC_MODEL || 'claude-haiku-5-5'); }
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
 export function cleanRules(list) { const out = []; for (const r of Array.isArray(list) ? list : []) { const id = clip(r && r.id, 40).trim(); const text = clip(r && r.text, 800).trim(); if (id && text) out.push({ id, text, src: clip(r && r.src, 160) }); if (out.length >= 25) break; } return out; }
 export function buildModel(kind, body, model) {
@@ -19,6 +22,11 @@ export function buildModel(kind, body, model) {
     return { model, max_tokens: MAX_OUT.find,
       system: 'Answer the question only from the rules given. Cite every rule you use by its ID in square brackets, e.g. [T1]. If the rules do not answer the question, say exactly: No rule on file answers that. Never add a rule, a fact or a figure of your own.',
       messages: [{ role: 'user', content: 'Rules:\n' + rules.map(r => '[' + r.id + '] ' + r.text + (r.src ? ' (source: ' + r.src + ')' : '')).join('\n') + '\n\nQuestion: ' + clip(body.q, 400) }] };
+  }
+  if (kind === 'ascend') {
+    return { model, max_tokens: MAX_OUT.ascend,
+      system: 'You draft performance-management text for a manager in a client company of DashRite Advisory. Use only the notes given; they refer to "the person". Never give, suggest or imply a rating, score, ranking, readiness, potential, pay or any decision. Never invent an achievement, figure, date, name or event; where something is needed and not given, write [to confirm]. Plain, specific, kind and direct US English. Output only the draft text, no heading and no preamble. A person reads and edits it before anything is saved.',
+      messages: [{ role: 'user', content: 'Write: ' + ASCEND_PURPOSES[body.purpose] + '\n\nNotes:\n' + clip(body.notes, 4000) }] };
   }
   if (kind === 'ocr') {
     return { model, max_tokens: MAX_OUT.ocr,
@@ -37,13 +45,14 @@ export function readModel(kind, d, body) {
   if (kind === 'find') { const ids = new Set(cleanRules(body.rules).map(r => r.id)); const cites = [...new Set((text.match(/\[([^\]\s]{1,40})\]/g) || []).map(s => s.slice(1, -1)))].filter(id => ids.has(id)); return { text: clip(text, 3000), cites, usage }; }
   return { text: clip(text, 6000), usage };
 }
-export const MODEL_KINDS = ['draft', 'find', 'ocr'];
+export const MODEL_KINDS = ['draft', 'find', 'ocr', 'ascend'];
 export async function modelHandler(req, res, body) {
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim().split(/\s+/)[0];
   if (!key) { res.status(503).json({ ok: false, error: 'not_configured', what: 'ANTHROPIC_API_KEY' }); return; }
   const kind = String(body.kind || '');
   if (kind === 'draft' && !String(body.purpose || '').trim()) { res.status(400).json({ ok: false, error: 'No purpose' }); return; }
   if (kind === 'find' && (!String(body.q || '').trim() || !cleanRules(body.rules).length)) { res.status(400).json({ ok: false, error: 'No question or no rules' }); return; }
+  if (kind === 'ascend' && (!ASCEND_PURPOSES[String(body.purpose || '')] || !String(body.notes || '').trim())) { res.status(400).json({ ok: false, error: 'No purpose or no notes' }); return; }
   if (kind === 'ocr' && (!/^image\/(png|jpeg|webp|gif)$/.test(String(body.media || '')) || !String(body.data || '').length)) { res.status(400).json({ ok: false, error: 'No image' }); return; }
   try {
     const r = await fetch((process.env.ANTHROPIC_BASE || 'https://api.anthropic.com') + '/v1/messages', {

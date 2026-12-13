@@ -6,7 +6,7 @@ set -u
 DB=dash_ascend_test; P="psql -X -q -v ON_ERROR_STOP=0 -d $DB"
 dropdb --if-exists $DB 2>/dev/null; createdb $DB
 psql -X -q -d $DB <<'SQL'
-create role anon nologin; create role authenticated nologin;
+create role anon nologin; create role authenticated nologin; create role supabase_auth_admin nologin;
 SQL
 psql -X -q -d $DB <<'SQL' 2>/dev/null
 create schema auth;
@@ -20,18 +20,18 @@ alter default privileges in schema public grant execute on functions to anon, au
 grant usage on schema public to anon, authenticated;
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'),('00000000-0000-0000-0000-0000000000a1'),('00000000-0000-0000-0000-0000000000b2'),
  ('00000000-0000-0000-0000-0000000000c3'),('00000000-0000-0000-0000-0000000000d4'),('00000000-0000-0000-0000-0000000000e5'),('00000000-0000-0000-0000-0000000000f6'),
- ('00000000-0000-0000-0000-000000000077');
+ ('00000000-0000-0000-0000-000000000077'),('00000000-0000-0000-0000-000000000088'),('00000000-0000-0000-0000-000000000099');
 SQL
 D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 006_ascend_v3.sql 006_ascend_v3.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
-OTHER=00000000-0000-0000-0000-0000000000f6; E4=00000000-0000-0000-0000-000000000077
-declare -A MAIL=([$OP]=TEdick@dashriteadvisory.com [$ADM]=admin@acme.test [$MGR]=mgr@acme.test [$E1]=e1@acme.test [$E2]=e2@acme.test [$E3]=e3@acme.test [$OTHER]=boss@other.test [$E4]=e4@acme.test)
+OTHER=00000000-0000-0000-0000-0000000000f6; E4=00000000-0000-0000-0000-000000000077; E5=00000000-0000-0000-0000-000000000088; E6=00000000-0000-0000-0000-000000000099
+declare -A MAIL=([$OP]=TEdick@dashriteadvisory.com [$ADM]=admin@acme.test [$MGR]=mgr@acme.test [$E1]=e1@acme.test [$E2]=e2@acme.test [$E3]=e3@acme.test [$OTHER]=boss@other.test [$E4]=e4@acme.test [$E5]=e5@acme.test [$E6]=e6@acme.test)
 pick(){ if grep -q ERROR <<<"$1"; then grep ERROR <<<"$1" | head -1; else grep -v '^$' <<<"$1" | tail -1; fi; }
 as(){ local who=$1; shift; pick "$($P -t -A -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$who'; set local request.jwt.claim.email = '${MAIL[$who]}'; $*; commit;" 2>&1)"; }
 anon(){ pick "$($P -t -A -c "begin; set local role anon; $*; commit;" 2>&1)"; }
@@ -115,6 +115,43 @@ check "53 a stranger cannot use the profile call on Acme" "$(as $OTHER "select p
 check "54 the admin renames the company" "$(as $ADM "update public.ascend_companies set name='Acme Staffing Group' where id='$CO' returning name")" "Acme Staffing Group"
 check "55 the admin cannot upgrade their own package" "$(as $ADM "update public.ascend_companies set package='full' where id='$CO2'" >/dev/null; as $OTHER "update public.ascend_companies set package='full' where id='$CO2'")" "set by DashRite"
 check "56 DashRite changes the package" "$(as $OP "update public.ascend_companies set package='momentum' where id='$CO2' returning package")" "momentum"
+# Item 576 · leaving day, company settings and the survey bank, upward reviews, the invite-only hook
+check "57 deactivating a person keeps their leaving day" "$(as $ADM "select (left_at is not null)::text from public.ascend_people where id='$P2'")" "true"
+check "58 a leaving day cannot be set by hand" "$(as $ADM "update public.ascend_people set left_at=null where id='$P2'" >/dev/null; as $ADM "select (left_at is not null)::text from public.ascend_people where id='$P2'")" "true"
+check "59 the admin adds two bank questions to the survey" "$(as $ADM "update public.ascend_companies set settings='{\"survey_extra\":[\"tools\",\"growth\"],\"assist\":false}' where id='$CO' returning settings->>'survey_extra'")" "tools"
+check "60 a question outside the bank is refused" "$(as $ADM "update public.ascend_companies set settings='{\"survey_extra\":[\"salary\"]}' where id='$CO'")" "not in the bank"
+check "61 more than three bank questions are refused" "$(as $ADM "update public.ascend_companies set settings='{\"survey_extra\":[\"tools\",\"growth\",\"trust\",\"stay\"]}' where id='$CO'")" "At most three"
+check "62 Assist must be on or off" "$(as $ADM "update public.ascend_companies set settings='{\"assist\":\"maybe\"}' where id='$CO'")" "on or off"
+check "63 an employee cannot change the settings" "$(as $E1 "with u as (update public.ascend_companies set settings='{\"assist\":true}' where id='$CO' returning 1) select count(*) from u")" "0"
+check "64 a bank answer is saved with the survey" "$(as $E1 "select public.ascend_answer_survey2('$CO','2027-02',9,4,3,4,'{\"tools\":4,\"growth\":2}')")" "t"
+check "65 a question not on this survey is refused" "$(as $E3 "select public.ascend_answer_survey2('$CO','2027-02',9,4,3,4,'{\"trust\":4}')")" "not on this survey"
+check "66 a bank answer outside 1 to 5 is refused" "$(as $E3 "select public.ascend_answer_survey2('$CO','2027-02',9,4,3,4,'{\"tools\":6}')")" "1 to 5"
+check "67 bank results are held under five answers" "$(as $ADM "select coalesce(public.ascend_survey_more('$CO','2027-02')::text,'held')")" "held"
+check "68 bank results follow the survey reading rule" "$(as $E1 "select public.ascend_survey_more('$CO','2027-02')")" "for the admin"
+for u in $E5 $E6; do :; done
+P5=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','e5@acme.test','Fay Five','$MP') returning id")")
+P6=$(uuid "$(as $ADM "insert into public.ascend_people (company_id,email,name,manager_id) values ('$CO','e6@acme.test','Gus Six','$MP') returning id")")
+for u in $E5 $E6; do as $u "select public.ascend_claim()" >/dev/null; done
+check "69 a report reviews their manager" "$(as $E1 "select public.ascend_answer_upward('$CO','2027-H1',4,4,3,5,'Clear weekly priorities')")" "t"
+check "70 a second upward review in the round is refused" "$(as $E1 "select public.ascend_answer_upward('$CO','2027-H1',1,1,1,1,null)")" "already reviewed"
+check "71 two answers are held" "$(as $E5 "select public.ascend_answer_upward('$CO','2027-H1',4,4,4,4,null)" >/dev/null; as $MGR "select held::text||' '||answers||' of '||invited||' '||coalesce(average::text,'null') from public.ascend_upward_results('$CO','2027-H1','$MP')")" "true 2 of 4 null"
+check "72 three answers: average 3.83 (4.0, 4.0, 3.5)" "$(as $E6 "select public.ascend_answer_upward('$CO','2027-H1',3,4,3,4,null)" >/dev/null; as $MGR "select held::text||' '||answers||' '||average from public.ascend_upward_results('$CO','2027-H1','$MP')")" "false 3 3.83"
+check "73 the comment reaches the manager with no name" "$(as $MGR "select array_to_string(comments,'|') from public.ascend_upward_results('$CO','2027-H1','$MP')")" "Clear weekly priorities"
+check "74 a report cannot read their manager's upward results" "$(as $E1 "select * from public.ascend_upward_results('$CO','2027-H1','$MP')")" "for that manager"
+check "75 the admin above reads them" "$(as $ADM "select answers from public.ascend_upward_results('$CO','2027-H1','$MP')")" "3"
+check "76 no one reads the raw upward answers" "$(as $ADM "select count(*) from public.ascend_upward_answers")" "permission denied"
+check "77 the upward answer table holds no reviewer" "$(psql -X -t -A -d $DB -c "select count(*) from information_schema.columns where table_name='ascend_upward_answers' and column_name in ('person_id','user_id','author_id','reviewer_id')")" "0"
+check "78 a person with no manager has no one to review" "$(as $ADM "select public.ascend_answer_upward('$CO','2027-H1',4,4,4,4,null)")" "no manager"
+check "78b a person reads what they have done this round" "$(as $E1 "select public.ascend_done('$CO','2027-02','2027-H1')")" '{"survey": true, "upward": true}'
+check "78c and what they have not" "$(as $E3 "select public.ascend_done('$CO','2027-02','2027-H1')")" '{"survey": false, "upward": false}'
+check "78d a stranger reads nothing" "$(as $OTHER "select public.ascend_done('$CO','2027-02','2027-H1')")" '{"survey": false, "upward": false}'
+check "79 the hook refuses an Ascend sign-up for an unlisted email" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"stranger@x.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')->'error'->>'http_code'")" "403"
+check "80 the hook lets a listed person through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"E6@acme.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')")" "{}"
+check "81 the hook lets DashRite through" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"tedick@dashriteadvisory.com\",\"user_metadata\":{\"app\":\"ascend\"}}}')")" "{}"
+check "82 the hook leaves other Dash sign-ups alone" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"buyer@x.test\",\"user_metadata\":{}}}')")" "{}"
+check "83 a deactivated person cannot sign up again" "$(psql -X -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"e2@acme.test\",\"user_metadata\":{\"app\":\"ascend\"}}}')->'error'->>'http_code'")" "403"
+check "84 a signed-in person cannot call the hook" "$(as $E1 "select public.dash_before_user_created('{}')")" "permission denied"
+check "85 the auth service can call the hook" "$(psql -X -t -A -d $DB -c "select has_function_privilege('supabase_auth_admin','public.dash_before_user_created(jsonb)','execute')")" "t"
 check "50 the Dash ERP tables from 002 are untouched" "$(psql -X -t -A -d $DB -c "select count(*) from public.organisations")" "0"
 echo "----"; echo "passed $pass, failed $fail"
 [ -n "${KEEP:-}" ] || dropdb $DB
