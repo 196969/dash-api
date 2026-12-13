@@ -2,7 +2,7 @@
 //   kind "draft": a correspondence draft in the house standard. Drafts only; nothing is sent from here or from Dash.
 //   kind "find":  an answer drawn only from the Rulebook lines Dash sends, citing their IDs; with nothing that answers, it says so.
 //   kind "ocr":   a receipt photo read into merchant, date, total, tax and category. Read only; nothing is posted to the books.
-//   kind "ascend": Ascend Assist (Item 576): a draft of review evidence or a one-on-one agenda from notes the page sends with names
+//   kind "ascend": Ascend Assist (Item 577): a draft of review evidence or a one-on-one agenda from notes the page sends with names
 //                  removed. Drafts only: never a rating, a ranking or a decision. Off in a company until its admin switches it on.
 // Routing: find and ocr use ANTHROPIC_MODEL (default claude-haiku-5-5); draft uses ANTHROPIC_DRAFT_MODEL (default claude-sonnet-5-5).
 // The cost meter: every answer carries the provider's usage (input and output tokens). No money figure is produced here.

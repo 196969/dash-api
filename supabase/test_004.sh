@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/004_ascend.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
-for f in 005_ascend_v2.sql 005_ascend_v2.sql 006_ascend_v3.sql 006_ascend_v3.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
+for f in 005_ascend_v2.sql 005_ascend_v2.sql 007_ascend_v3.sql 007_ascend_v3.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "005 FAILED"; exit 1; }; done
 
 OP=00000000-0000-0000-0000-00000000000a; ADM=00000000-0000-0000-0000-0000000000a1; MGR=00000000-0000-0000-0000-0000000000b2
 E1=00000000-0000-0000-0000-0000000000c3; E2=00000000-0000-0000-0000-0000000000d4; E3=00000000-0000-0000-0000-0000000000e5
@@ -115,7 +115,7 @@ check "53 a stranger cannot use the profile call on Acme" "$(as $OTHER "select p
 check "54 the admin renames the company" "$(as $ADM "update public.ascend_companies set name='Acme Staffing Group' where id='$CO' returning name")" "Acme Staffing Group"
 check "55 the admin cannot upgrade their own package" "$(as $ADM "update public.ascend_companies set package='full' where id='$CO2'" >/dev/null; as $OTHER "update public.ascend_companies set package='full' where id='$CO2'")" "set by DashRite"
 check "56 DashRite changes the package" "$(as $OP "update public.ascend_companies set package='momentum' where id='$CO2' returning package")" "momentum"
-# Item 576 · leaving day, company settings and the survey bank, upward reviews, the invite-only hook
+# Item 577 · leaving day, company settings and the survey bank, upward reviews, the invite-only hook
 check "57 deactivating a person keeps their leaving day" "$(as $ADM "select (left_at is not null)::text from public.ascend_people where id='$P2'")" "true"
 check "58 a leaving day cannot be set by hand" "$(as $ADM "update public.ascend_people set left_at=null where id='$P2'" >/dev/null; as $ADM "select (left_at is not null)::text from public.ascend_people where id='$P2'")" "true"
 check "59 the admin adds two bank questions to the survey" "$(as $ADM "update public.ascend_companies set settings='{\"survey_extra\":[\"tools\",\"growth\"],\"assist\":false}' where id='$CO' returning settings->>'survey_extra'")" "tools"

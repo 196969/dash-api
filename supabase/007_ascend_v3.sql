@@ -1,4 +1,4 @@
--- Item 576 · Dash Ascend, the model standalone (13 Dec 2026). Runs after 005_ascend_v2.sql, in the Supabase SQL editor. Re-runnable.
+-- Item 577 · Dash Ascend, the model standalone (13 Dec 2026). Runs after 005_ascend_v2.sql (ran on the live database 13 Dec 2026 as 006_ascend_v3.sql), in the Supabase SQL editor. Re-runnable.
 -- 1. Retention: a person's leaving day is kept (left_at), so the Manager Effectiveness Score can read leavers over headcount.
 -- 2. Upward reviews: a person reviews their own manager twice a year. Anonymous like the survey: the answer table keeps no person,
 --    and results are held until three people have answered.
