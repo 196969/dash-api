@@ -4,6 +4,7 @@ import { cors, env, supabaseReady, billingReady, stripePrices, PRODUCTS, MEMBER_
 
 export default async function handler(req, res) {
   if (cors(req, res, 'GET')) return;
+  if (req.query && req.query.for === 'capture') res.setHeader('Access-Control-Allow-Origin', '*');   // Item 598 · the website form on any customer site reads the public Supabase address and key, nothing else
   const prices = stripePrices();
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({

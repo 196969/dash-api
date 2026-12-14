@@ -14,12 +14,20 @@
     {
       "source": "/api/ascend-run",
       "destination": "/api/notify?run=ascend"
+    },
+    {
+      "source": "/api/sync/:op(start|callback|run)",
+      "destination": "/api/hooks?sync=:op"
     }
   ],
   "crons": [
     {
       "path": "/api/ascend-run",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/sync/run?all=1",
+      "schedule": "30 13 * * *"
     }
   ]
 }

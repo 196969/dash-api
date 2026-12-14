@@ -6,6 +6,7 @@
 //                               the answer says so.
 import crypto from 'node:crypto';
 import { cors, gate, env, rawBody, rest, supabaseReady } from './_ss.js';
+import * as Sync from './_sync.js';   /* Item 598 · email and calendar sync, through this function (the free plan's twelve) */
 export const config = { api: { bodyParser: false } };
 const MEM = [];
 export function verifyIntuit(raw, sig, token) {
@@ -25,6 +26,17 @@ export function readQbo(j) {   // one row per entity change: realm, entity, id, 
   return out;
 }
 export default async function handler(req, res) {
+  const op = req.query && req.query.sync;   // Item 598 · /api/sync/:op
+  if (op) {
+    if (op === 'callback' && req.method === 'GET') { const r = await Sync.callback(req.query || {}); if (r.location) { res.setHeader('Location', r.location); return res.status(302).end(); } res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(r.code).end(r.text || ''); }
+    if (op === 'run' && req.method === 'GET' && req.query.all === '1') { if (String(req.headers.authorization || '') !== 'Bearer ' + env('CRON_SECRET', '\u0000none')) return res.status(401).json({ ok: false, error: 'cron_only' }); const r = await Sync.run(req, {}, true); return res.status(r.code).json(r.json); }
+    if (cors(req, res, 'POST')) return;
+    if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'use_post' });
+    if (gate(req, res, 4000)) return;
+    let b = await rawBody(req); try { b = JSON.parse(b || '{}'); } catch (e) { b = {}; }
+    try { const r = op === 'start' ? await Sync.start(req, b) : op === 'run' ? await Sync.run(req, b, false) : { code: 404, json: { ok: false, error: 'unknown' } }; return res.status(r.code).json(r.json); }
+    catch (e) { return res.status(502).json({ ok: false, error: 'upstream' }); }
+  }
   if (req.method === 'GET' || req.method === 'OPTIONS') {
     if (cors(req, res, 'GET')) return;
     if (gate(req, res, 1000)) return;
