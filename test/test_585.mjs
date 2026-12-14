@@ -7,12 +7,12 @@ let o = mkres(); await pc.default({ method: 'GET', headers: { origin: 'https://c
 const txt = JSON.stringify(o.json || {});
 ok(o.code === 200, 'public-config answers');
 ok(!/monthly|price|\$\d/i.test(txt), 'public-config carries no price (' + txt.slice(0, 120) + ')');
-ok(['crm', 'ascend', 'books', 'legal', 'portal', 'learn'].every(k => o.json.products[k] && o.json.products[k].trial === true), 'the six sellable products each offer the trial');
+ok(['crm', 'growth', 'ascend', 'books', 'legal', 'portal', 'learn'].every(k => o.json.products[k] && o.json.products[k].trial === true), 'the seven sellable products each offer the trial');
 ok(o.json.products.mentor && o.json.products.mentor.invitationOnly === true && o.json.products.mentor.trial === false, 'Dash Mentorship is invitation only');
 ok(o.json.trialDays === 14, 'the trial is 14 days');
-ok(!['command', 'growth', 'projects', 'people', 'acquisitions', 'connectors', 'essentials', 'professional', 'rite'].some(k => k in o.json.products), 'the retired standalones and bundles are gone');
+ok(!['command', 'projects', 'people', 'acquisitions', 'connectors', 'essentials', 'professional', 'rite'].some(k => k in o.json.products), 'the retired standalones and bundles are gone (growth is the Dash Growth product since Item 596)');
 const org = ss.origins();
-ok(['crm', 'ascend', 'books', 'legal', 'portal', 'learn', 'mentor'].every(s => org.includes('https://' + s + '.dashriteadvisory.com')), 'every family address is an allowed origin');
+ok(['crm', 'growth', 'ascend', 'books', 'legal', 'portal', 'learn', 'mentor'].every(s => org.includes('https://' + s + '.dashriteadvisory.com')), 'every family address is an allowed origin');
 ok(ss.safeReturn('https://books.dashriteadvisory.com/#home') && !ss.safeReturn('https://evil.example/'), 'return addresses stay inside the family');
 const rows = [{ company: 'a', product: 'crm', status: 'trial', trial_ends: '2026-12-20' }, { company: 'a', product: 'books', status: 'trial', trial_ends: '2026-12-01' }, { company: 'b', product: 'legal', status: 'active' }, { company: 'b', product: 'portal', status: 'lapsed' }];
 ok(JSON.stringify(ss.entitlementsFrom(rows, '2026-12-13')) === '["a:crm","b:legal"]', 'a live trial and an active product open; an ended trial and a lapsed one do not');

@@ -11,6 +11,7 @@ export const env = (k, d) => process.env[k] || d;
 export const TIERS = ['starter', 'growth', 'pro'];
 export const PRODUCTS = {
   crm: { name: 'Dash CRM', origin: 'https://crm.dashriteadvisory.com' },
+  growth: { name: 'Dash Growth', origin: 'https://growth.dashriteadvisory.com' },   /* Item 596 */
   ascend: { name: 'Dash Ascend', origin: 'https://ascend.dashriteadvisory.com' },
   books: { name: 'Dash Books', origin: 'https://books.dashriteadvisory.com' },
   legal: { name: 'Dash Legal', origin: 'https://legal.dashriteadvisory.com' },

@@ -26,7 +26,7 @@ D=$(dirname "$0")
 for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql 004_ascend.sql 005_ascend_v2.sql 006_publishing.sql 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 012_ascend_push.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/013_dash_core.sql" >/dev/null || { echo "013 FAILED"; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/014_dash_items.sql" >/dev/null || { echo "014 FAILED"; exit 1; }
-for f in 015_mentorship.sql 016_client_portal.sql 017_books.sql 018_legal.sql 019_learning.sql; do for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "$f FAILED"; exit 1; }; done; done
+for f in 015_mentorship.sql 016_client_portal.sql 017_books.sql 018_legal.sql 019_learning.sql 021_growth_and_gaps.sql; do for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "$f FAILED"; exit 1; }; done; done
 psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/014_dash_items.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
 OP=00000000-0000-0000-0000-00000000000a; O1=00000000-0000-0000-0000-0000000000b1; O2=00000000-0000-0000-0000-0000000000c1
 MB=00000000-0000-0000-0000-0000000000c2; ST=00000000-0000-0000-0000-0000000000d9; AD=00000000-0000-0000-0000-0000000000e1
@@ -55,13 +55,13 @@ check "8 books: staff cannot add an invoice" "$(ins $AD $BK books invoice '{}')"
 check "9 books: the bookkeeper cannot read the employee file" "$(ins $O2 $BK books employee '{"name":"Lee","type":"W-2"}' >/dev/null; as $MB "select count(*) from public.dash_items where kind='employee'")" "0"
 check "10 books: the bookkeeper reads the payroll register totals" "$(ins $O2 $BK books payrun '{"period":"2027-01","gross":"5000"}' >/dev/null; as $MB "select count(*) from public.dash_items where kind='payrun'")" "1"
 check "11 books: the bookkeeper cannot post a payroll register" "$(ins $MB $BK books payrun '{}')" "row-level security"
-# Legal: a buyer (guest) reads only the data room documents shared with them, and asks questions
-LG=$(uuid "$(as $O1 "select public.dash_start_trial('Firm Legal','legal')")"); as $O1 "select public.dash_set_member('$LG','mia@one.test','guest')" >/dev/null
-ins $O1 $LG legal dataroom '{"name":"Financials 2026","share":["mia@one.test"]}' >/dev/null; ins $O1 $LG legal dataroom '{"name":"Payroll detail","share":[]}' >/dev/null; ins $O1 $LG legal transaction '{"name":"Sale of One Co"}' >/dev/null
-check "12 legal: a buyer reads the shared data room document" "$(as $MB "select string_agg(data->>'name',',') from public.dash_items where kind='dataroom'")" "Financials 2026"
-check "13 legal: a buyer does not read the transaction record" "$(as $MB "select count(*) from public.dash_items where kind='transaction'")" "0"
-check "14 legal: a buyer asks a question" "$(ins $MB $LG legal question '{"q":"Customer concentration?","share":["mia@one.test"]}')" "question"
-check "15 legal: a buyer cannot add a data room document" "$(ins $MB $LG legal dataroom '{"share":["mia@one.test"]}')" "row-level security"
+# Growth, Acquisitions and exits (Item 596, moved from Legal): a buyer (guest) reads only the data room documents shared with them, and asks questions
+LG=$(uuid "$(as $O1 "select public.dash_start_trial('Firm Growth','growth')")"); as $O1 "select public.dash_set_member('$LG','mia@one.test','guest')" >/dev/null
+ins $O1 $LG growth dataroom '{"name":"Financials 2026","share":["mia@one.test"]}' >/dev/null; ins $O1 $LG growth dataroom '{"name":"Payroll detail","share":[]}' >/dev/null; ins $O1 $LG growth transaction '{"name":"Sale of One Co"}' >/dev/null
+check "12 growth: a buyer reads the shared data room document" "$(as $MB "select string_agg(data->>'name',',') from public.dash_items where kind='dataroom'")" "Financials 2026"
+check "13 growth: a buyer does not read the transaction record" "$(as $MB "select count(*) from public.dash_items where kind='transaction'")" "0"
+check "14 growth: a buyer asks a question" "$(ins $MB $LG growth question '{"q":"Customer concentration?","share":["mia@one.test"]}')" "question"
+check "15 growth: a buyer cannot add a data room document" "$(ins $MB $LG growth dataroom '{"share":["mia@one.test"]}')" "row-level security"
 # Learning and Development: a learner records a completion and a sign-off, never a certificate
 LD=$(uuid "$(as $O2 "select public.dash_start_trial('Two Learn','learn')")"); as $O2 "select public.dash_set_member('$LD','ada@one.test','member')" >/dev/null
 check "16 learn: a learner records a completion" "$(ins $AD $LD learn completion '{"course":"x"}')" "completion"
@@ -77,4 +77,18 @@ check "22 mentor: a member reads sessions" "$(as $MB "select count(*) from publi
 check "23 mentor: a member does not read pairings" "$(as $MB "select count(*) from public.dash_items where kind='pairing'")" "0"
 check "24 mentor: only the Chair issues a certificate" "$(ins $AD $MT mentor certificate '{}')" "row-level security"
 check "25 mentor: the Chair issues a certificate" "$(ins $OP $MT mentor certificate '{"person":"Mia"}')" "certificate"
+# Item 596 · Dash Growth on Dash Core, and the gap kinds
+check "26 growth: the sign-up gate lets a new owner start a Dash Growth trial" "$(hk new@growth.test growth start)" "{}"
+check "27 growth: a stranger without an invitation is refused" "$(hk stranger@growth.test growth '')" "not on a Dash company list"
+GR=$(uuid "$(as $O2 "select public.dash_start_trial('Two Growth','growth')")"); as $O2 "select public.dash_set_member('$GR','ada@one.test','member')" >/dev/null
+check "28 growth: the owner adds a target account" "$(ins $O2 $GR growth account '{"name":"Gulfside Mechanical"}')" "account"
+check "29 growth: a member logs a touch" "$(ins $AD $GR growth touch '{"channel":"Email"}')" "touch"
+check "30 growth: a member cannot open a sale or purchase" "$(ins $AD $GR growth transaction '{"name":"x"}')" "row-level security"
+check "31 growth: a member does not read Acquisitions and exits" "$(ins $O2 $GR growth transaction '{"name":"Sale"}' >/dev/null; as $AD "select count(*) from public.dash_items where kind='transaction'")" "0"
+check "32 legal: Transactions are no longer a Legal kind" "$(ins $O1 $LG legal transaction '{}')" "violates"
+LG2=$(uuid "$(as $O1 "select public.dash_start_trial('One Legal','legal')")")
+check "33 legal: the owner records an entity" "$(ins $O1 $LG2 legal entity '{"name":"One LLC","state":"Florida"}')" "entity"
+check "34 legal: the owner records a privacy request" "$(ins $O1 $LG2 legal privacy '{"who":"A customer","kind":"Delete my data"}')" "privacy"
+check "35 crm: a service case is a CRM kind" "$(psql -X -t -A -d $DB -c "select count(*) from public.dash_kind_rules where (product,kind) in (('crm','case'),('books','asset'),('books','claim'),('portal','papproval'),('portal','meeting'),('learn','lclass'),('learn','skill'),('mentor','mgoal'),('mentor','mfeedback'))")" "9"
+check "36 growth: an operator can grant Dash Growth outright" "$(as $OP "select public.dash_operator_grant('$GR','growth','pro','active'); select tier from public.dash_entitlements where company='$GR' and product='growth'")" "pro"
 echo "----"; echo "passed $pass, failed $fail"; [ $fail -eq 0 ]
