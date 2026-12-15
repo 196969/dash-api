@@ -12,12 +12,22 @@ export const AUTH_URL = 'https://appcenter.intuit.com/connect/oauth2';
 export const TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 
 export function cors(req, res) {
-  const origin = env('ALLOW_ORIGIN', 'https://196969.github.io');
-  res.setHeader('Access-Control-Allow-Origin', origin);
+  // Item 617: answer the Dash site that asked (Dash CRM on GitHub Pages, or a Dash product's own address), and allow the sign-in header the mirror needs
+  const list = allowedOrigins(); const o = String(req.headers.origin || '');
+  res.setHeader('Access-Control-Allow-Origin', o && list.includes(o) ? o : list[0]);
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') { res.status(204).end(); return true; }
   return false;
+}
+export function allowedOrigins() {
+  const own = ['https://196969.github.io', 'https://crm.dashriteadvisory.com', 'https://books.dashriteadvisory.com'];
+  return env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(x => x.trim()).filter(Boolean).concat(own.filter(x => !env('ALLOW_ORIGIN', '').includes(x)));
+}
+// a page to return to after QuickBooks sign-in: only on a Dash address
+export function safeBack(u) {
+  try { const x = new URL(String(u || '')); return allowedOrigins().includes(x.origin) ? x.origin + x.pathname : ''; } catch (e) { return ''; }
 }
 
 function key() {
