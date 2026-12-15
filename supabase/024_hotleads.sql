@@ -26,8 +26,8 @@ create or replace function public.hl_stage_put(c uuid, pg text, k text, company_
 returns jsonb language plpgsql volatile security invoker set search_path = public as $$
 declare r public.dash_items%rowtype;
 begin
-  if pg !~ '^[a-z0-9-]+\.html$' or coalesce(k, '') = '' then raise exception 'A HOT Leads row is named by its page and its number'; end if;
-  if stage not in ('New','Reached','Replied','Meeting','Proposal','Won','Not now','Stopped','Handed to Dash CRM') then
+  if pg !~ '^[a-z0-9-]+\.html$' or coalesce(btrim(k), '') = '' or length(k) > 200 then raise exception 'A HOT Leads row is named by its page and its number'; end if;
+  if stage not in ('New','Attempted','Reached','Replied','Meeting','Proposal','Won','Lost','Not now','Stopped','Handed to Dash CRM') then
     raise exception 'Unknown stage: %', stage;
   end if;
   select * into r from public.dash_items where company = c and product = 'growth' and kind = 'hlrow' and data->>'page' = pg and data->>'key' = k;
