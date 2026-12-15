@@ -22,6 +22,10 @@
     {
       "source": "/api/o/:open",
       "destination": "/api/hooks?open=:open"
+    },
+    {
+      "source": "/api/c/:click",
+      "destination": "/api/hooks?click=:click"
     }
   ],
   "crons": [

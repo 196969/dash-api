@@ -34,8 +34,31 @@ export async function countOpen(token, rpc) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return false;
   try { return !!(await rpc('rpc/hl_open', { method: 'POST', body: { t } })); } catch (e) { return false; }
 }
+// Item 618 · the HOT Leads click: GET /api/c/<token>?u=<address> (rewritten to /api/hooks?click=<token>&u=...). Counts the click through
+// hl_click (028) and sends the reader on. Only DashRite's own addresses are followed, so this can never be used to send someone elsewhere;
+// any other address answers 400. A failing database never stops the reader reaching the page.
+export const CLICK_HOSTS = ['dashriteadvisory.com', '196969.github.io'];
+export function clickTarget(u) {
+  try {
+    const x = new URL(String(u || ''));
+    if (x.protocol !== 'https:') return '';
+    const h = x.hostname.toLowerCase();
+    return CLICK_HOSTS.some(d => h === d || h.endsWith('.' + d)) ? x.toString() : '';
+  } catch (e) { return ''; }
+}
+export async function countClick(token, rpc) {
+  const t = String(token || '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return false;
+  try { return !!(await rpc('rpc/hl_click', { method: 'POST', body: { t } })); } catch (e) { return false; }
+}
 export default async function handler(req, res) {
   const op = req.query && req.query.sync;
+  if (req.query && req.query.click) {
+    const to = clickTarget(req.query.u);
+    if (!to) { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(400).end('This link goes only to DashRite pages.'); }
+    if (supabaseReady()) await countClick(req.query.click, rest);
+    res.setHeader('Cache-Control', 'no-store, max-age=0'); res.setHeader('Location', to); return res.status(302).end();
+  }
   if (req.query && req.query.open) {
     if (supabaseReady()) await countOpen(req.query.open, rest);
     res.setHeader('Content-Type', 'image/gif'); res.setHeader('Cache-Control', 'no-store, max-age=0'); res.setHeader('Access-Control-Allow-Origin', '*');
