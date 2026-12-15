@@ -143,14 +143,14 @@ grant execute on function public.books_cost_by_market(uuid, date) to authenticat
 
 -- ---------------------------------------------------------------- 4 · minutes per touch
 -- The page records how long a touch took (composer opened to sent, or call start to end) and writes it on the newest touch
--- for that row and week. Velocity and return per hour read these minutes.
+-- for that row and week (no week given: the row's newest touch). Velocity and return per hour read these minutes.
 create or replace function public.hl_touch_time(c uuid, pg text, k text, n int, secs int)
 returns boolean language plpgsql volatile security invoker set search_path = public as $$
 declare r public.dash_items%rowtype;
 begin
   if secs is null or secs < 1 or secs > 4 * 3600 then raise exception 'A touch time is between 1 second and 4 hours'; end if;
   select * into r from public.dash_items
-   where company = c and product = 'growth' and kind = 'hltouch' and data->>'page' = pg and data->>'key' = k and (data->>'n')::int = n
+   where company = c and product = 'growth' and kind = 'hltouch' and data->>'page' = pg and data->>'key' = k and (n is null or (data->>'n')::int = n)
    order by created_at desc limit 1;
   if not found then return false; end if;
   update public.dash_items set data = r.data || jsonb_build_object('secs', coalesce((r.data->>'secs')::int, 0) + secs), version = r.version + 1

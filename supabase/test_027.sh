@@ -162,4 +162,6 @@ check "60 conn: saving again replaces it, one record only" "$(as $O1 "select pub
 check "61 conn: staff cannot read it" "$(as $AD "select count(*) from public.dash_items where kind='qboconn'")" "0"
 check "62 conn: a stranger cannot write it" "$(as $ST "select public.books_qbo_conn_put('$CC1','x')")" "ERROR"
 check "63 conn: the connection is not itself queued for QuickBooks" "$(sq "select count(*) from public.dash_items where kind='qbomirror' and data->>'kind'='qboconn'")" "0"
+check "64 time: with no week named, the row's newest touch takes the time" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','4',null,30)"; sq "select data->>'secs' from public.dash_items where company='$CC1' and kind='hltouch' and data->>'key'='4' order by created_at desc limit 1")" "150"
+check "65 time: a row with no touch answers false, so the page keeps the time to try again" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','99',null,30)")" "f"
 echo "----"; echo "passed $pass, failed $fail"; [ $fail -eq 0 ]
