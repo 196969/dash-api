@@ -28,10 +28,6 @@
     {
       "path": "/api/ascend-run",
       "schedule": "0 14 * * *"
-    },
-    {
-      "path": "/api/sync/run?all=1",
-      "schedule": "30 13 * * *"
     }
   ]
 }
