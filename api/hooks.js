@@ -25,8 +25,22 @@ export function readQbo(j) {   // one row per entity change: realm, entity, id, 
   }
   return out;
 }
+// Item 613 · the HOT Leads open image: GET /api/o/<token>.gif (rewritten to /api/hooks?open=<token>). Always answers the same
+// transparent 1x1 GIF, whether or not the token exists, so the image reveals nothing; the count runs through hl_open (024_hotleads.sql),
+// which can only add an open to a touch that exists. Nothing is sent from here.
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+export async function countOpen(token, rpc) {
+  const t = String(token || '').toLowerCase().replace(/\.gif$/, '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return false;
+  try { return !!(await rpc('rpc/hl_open', { method: 'POST', body: { t } })); } catch (e) { return false; }
+}
 export default async function handler(req, res) {
-  const op = req.query && req.query.sync;   // Item 598 · /api/sync/:op
+  const op = req.query && req.query.sync;
+  if (req.query && req.query.open) {
+    if (supabaseReady()) await countOpen(req.query.open, rest);
+    res.setHeader('Content-Type', 'image/gif'); res.setHeader('Cache-Control', 'no-store, max-age=0'); res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.status(200).end(GIF);
+  }   // Item 598 · /api/sync/:op
   if (op) {
     if (op === 'callback' && req.method === 'GET') { const r = await Sync.callback(req.query || {}); if (r.location) { res.setHeader('Location', r.location); return res.status(302).end(); } res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(r.code).end(r.text || ''); }
     if (op === 'run' && req.method === 'GET' && req.query.all === '1') { if (String(req.headers.authorization || '') !== 'Bearer ' + env('CRON_SECRET', '\u0000none')) return res.status(401).json({ ok: false, error: 'cron_only' }); const r = await Sync.run(req, {}, true); return res.status(r.code).json(r.json); }

@@ -18,6 +18,10 @@
     {
       "source": "/api/sync/:op(start|callback|run)",
       "destination": "/api/hooks?sync=:op"
+    },
+    {
+      "source": "/api/o/:open",
+      "destination": "/api/hooks?open=:open"
     }
   ],
   "crons": [
