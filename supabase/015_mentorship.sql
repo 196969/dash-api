@@ -1,5 +1,5 @@
 -- Item 587 · Dash Mentorship on Dash Core (13 Dec 2026). Runs after 014_dash_items.sql. Re-runnable.
--- Roles: owner is the Chair (Chief Executive Member), admin an Executive Mentor, manager a mentor, member a member. Invitation only; no price is kept here (prices live in Dash House).
+-- Roles: owner is the Chair (Chief Executive Member), admin an Executive Mentor, manager a mentor, member a member. Invitation only; no price is kept here (prices live in Dash CRM).
 -- Who may read, write and remove each kind; dash_items (014) enforces it for every record.
 set client_min_messages = warning;
 insert into public.dash_kind_rules(product, kind, read_roles, write_roles, remove_roles) values

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 export const env = (k, d) => process.env[k] || d;
 
 // Item 585 · the Dash family's customer products (Master Standalone Build Brief, Revision 2, approved 13 Dec 2026). No price is kept
-// here or sent to a browser: prices live in Dash House and in Stripe (STRIPE_PRICES maps "product:tier" to a Stripe price id).
+// here or sent to a browser: prices live in Dash CRM and in Stripe (STRIPE_PRICES maps "product:tier" to a Stripe price id).
 // Dash Mentorship is invitation only and is not sold through checkout.
 export const TIERS = ['starter', 'growth', 'pro'];
 export const PRODUCTS = {

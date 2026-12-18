@@ -1,6 +1,6 @@
 -- Item 574 · Dash Ascend, the standalone software (13 Dec 2026). Runs after schema.sql, 002 and 003, in the Supabase SQL
 -- editor of the same project. Chair ruling 13 Dec 2026: Dash Ascend is its own app with its own login (app-ascend.html), beside the
--- Dash Ascend header in the Dash House, built for client companies.
+-- Dash Ascend header in the Dash CRM, built for client companies.
 --
 -- Who is who:
 --   operator  DashRite staff (an email in ascend_operators). Sets up client companies and their first admin. Reads a company's
