@@ -12,7 +12,7 @@ export const AUTH_URL = 'https://appcenter.intuit.com/connect/oauth2';
 export const TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 
 export function cors(req, res) {
-  // Item 617: answer the Dash site that asked (Dash CRM on GitHub Pages, or a Dash product's own address), and allow the sign-in header the mirror needs
+  // Item 617: answer the Dash site that asked (Dash Raptor on GitHub Pages, or a Dash product's own address), and allow the sign-in header the mirror needs
   const list = allowedOrigins(); const o = String(req.headers.origin || '');
   res.setHeader('Access-Control-Allow-Origin', o && list.includes(o) ? o : list[0]);
   res.setHeader('Vary', 'Origin');

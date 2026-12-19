@@ -1,4 +1,4 @@
-// Item 598 · email and calendar sync for Dash CRM (the Chair's ruling, 13 Dec 2026, 8:49 PM). Served through /api/hooks so the
+// Item 598 · email and calendar sync for Dash Raptor (the Chair's ruling, 13 Dec 2026, 8:49 PM). Served through /api/hooks so the
 // free plan's twelve functions are not exceeded (vercel.json rewrites /api/sync/:op to /api/hooks?sync=:op).
 //   POST /api/sync/start     { company, provider: "microsoft" | "google", back }  (signed in)  ->  { url } to the provider's consent page
 //   GET  /api/sync/callback  the provider returns here; the refresh token is sealed (AES-256-GCM, SYNC_KEY) and kept server-side only
@@ -52,7 +52,7 @@ export async function start(req, body) {
 }
 
 export async function callback(query) {
-  const st = syncReady() ? readState(query.state) : null; if (!st) return { code: 400, text: 'This link has expired. Start the connection again from Dash CRM.' };
+  const st = syncReady() ? readState(query.state) : null; if (!st) return { code: 400, text: 'This link has expired. Start the connection again from Dash Raptor.' };
   const go = (msg) => { const u = new URL(st.back); u.hash = 'sync'; u.searchParams.set('sync', msg); return { code: 302, location: u.toString() }; };
   if (query.error || !query.code) return go('declined');
   const p = st.p; const P = p === 'microsoft' ? MS : GG;

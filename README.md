@@ -99,7 +99,7 @@ five roles (owner, partner, staff, client, viewer), one shared records table for
 append-only audit trail. A stale write is refused, the last owner cannot be removed, and a client reads only records
 tagged with their own client reference. `supabase/test_002.sh` runs 26 row-level security checks on a local Postgres 16
 (run it as the postgres user); all 26 passed on 28 Nov 2026, and a planted leak (a client reading every record) was caught.
-Dash CRM reaches these tables straight from the browser with the public anon key; row-level security, not the page,
+Dash Raptor reaches these tables straight from the browser with the public anon key; row-level security, not the page,
 decides access.
 
 Dash Ascend (Item 574): run `supabase/004_ascend.sql` after `003_webhook_events.sql`. It adds client companies, their people
@@ -148,3 +148,6 @@ Price ID. The full go-live steps are in the Self-Serve Go-Live Checklist.
 - **Webhook receiver, `/api/hooks`.** `POST ?source=qbo` takes QuickBooks Online event notifications, checking the `intuit-signature` header with `QBO_WEBHOOK_VERIFIER` first. `GET` lists the events for Dash. Events are kept in Supabase (`supabase/003_webhook_events.sql`) once that is set; until then only a warm server holds them, and the answer says so.
 - **Teams and Slack, `/api/notify`.** Posts Dash's text to `TEAMS_WEBHOOK_URL` (a Teams Workflows webhook) or `SLACK_WEBHOOK_URL` (a Slack incoming webhook), only when the Chair presses Send. Channel addresses are never returned. `GET` reports which channels are set.
 - Functions: 12 of 12. Tests: `node test/test_560b.mjs`.
+
+
+Item 641 (19 Dec 2026): Dash CRM is now Dash Raptor. Run `supabase/031_raptor_name.sql` once in the Supabase SQL editor (after 030). It renames the hand-off stage to "Handed to Dash Raptor" (the old name is still accepted and stored under the new one), names Dash Raptor on the records its links make, and renames the rows already stored, with the links off so nothing is handed twice. Tests: `bash supabase/test_031.sh` (96 checks on Postgres 16, every 024-028 test included).

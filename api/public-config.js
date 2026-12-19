@@ -1,5 +1,5 @@
 // What a Dash product page needs to offer sign-in and subscriptions. The Supabase URL and anon key are public by design; row-level
-// security (supabase/013_dash_core.sql) is what protects each company's records. No price is sent: prices live in Dash CRM and Stripe.
+// security (supabase/013_dash_core.sql) is what protects each company's records. No price is sent: prices live in Dash Raptor and Stripe.
 import { cors, env, supabaseReady, billingReady, stripePrices, PRODUCTS, MEMBER_ONLY, TIERS } from './_ss.js';
 
 export default async function handler(req, res) {
