@@ -79,4 +79,10 @@ check "21 a stranger cannot read it" "$(as $O1 "select public.dash_people_summar
 as $OP "select public.dash_link_set('$CC','ascend_people_to_books',false)" >/dev/null
 as $OP "insert into public.ascend_people(company_id,email,name,access,worker_type) values ('$AC','off@x.test','Oscar Off','employee','contractor')" >/dev/null
 check "22 switched off, the link writes nothing" "$(sq "select count(*) from public.dash_items where company='$CC' and kind='supplier'")" "1"
+check "23 the publishing company is marked No QuickBooks" "$(sq "select public.dash_qbo_allowed('$PC')")" "f"
+check "24 its Books records were never queued for QuickBooks" "$(sq "select count(*) from public.dash_items where company='$PC' and kind='qbomirror'")" "0"
+check "25 no QuickBooks connection can be saved for it" "$(as $OP "select public.books_qbo_conn_put('$PC','sealedblob','123')")" "No QuickBooks for this company"
+check "26 DashRite's Books still queue for QuickBooks" "$(sq "select public.dash_qbo_allowed('$CC')")" "t"
+as $OP "insert into public.dash_items(company,product,kind,data) values ('$CC','books','bill','{\"ref\":\"Test bill\",\"amount\":10,\"status\":\"To pay\"}')" >/dev/null
+check "27 a DashRite bill is queued for the mirror" "$(sq "select count(*) from public.dash_items where company='$CC' and kind='qbomirror' and data->>'kind'='bill'")" "1"
 echo "RESULT $pass passed, $fail failed"

@@ -1,4 +1,4 @@
--- 030 · Item 635 · Dash Ascend and Dash Publishing tied into Dash CRM and Dash Books (19 Dec 2026, the Chair's approval of the
+-- 030 · Items 635-636 · Dash Ascend and Dash Publishing tied into Dash CRM and Dash Books (19 Dec 2026, the Chair's approval of the
 -- 19 Dec gap list: "do all you recommended"). Runs after 029. Re-runnable. Founders 72 applied as principles: nothing is sent,
 -- filed or paid by any of this; every linked record carries where it came from, is written to the link log, and each link can be
 -- switched off by the owner.
@@ -10,6 +10,8 @@
 --      a contractor or fractional as a 1099 supplier. Pay is never written; the owner sets it in Books.
 --   4  mentor_to_ascend: a Dash Mentorship session for a member who is a Dash Ascend person becomes a development record on them.
 --   5  dash_people_summary: Dash CRM's owner dashboard reads headcount, one-to-ones, actions, succession and RACI from Dash Ascend.
+--   6  No QuickBooks for Dash Publishing LLC (the Chair, 19 Dec 2026, 10:54 AM ET): its Dash Books is its only books. Nothing of it is
+--      queued for QuickBooks, and no QuickBooks connection can be saved for it. DashRite's Dash Books keeps mirroring QuickBooks.
 
 -- ---------------------------------------------------------------- 1 · Dash Publishing LLC, its own company and books
 alter table public.pub_houses add column if not exists core_company uuid references public.dash_companies(id) on delete set null;
@@ -149,8 +151,57 @@ revoke all on function public.dash_people_summary(uuid) from public, anon;
 grant execute on function public.dash_people_summary(uuid) to authenticated;
 revoke all on function public.pub_items_books(), public.ascend_people_books(), public.dash_items_mentor_ascend() from public, anon, authenticated;
 
+-- ---------------------------------------------------------------- 6 · no QuickBooks for Dash Publishing LLC
+create table if not exists public.dash_no_qbo (
+  company uuid primary key references public.dash_companies(id) on delete cascade,
+  why text not null,
+  set_at timestamptz not null default now()
+);
+alter table public.dash_no_qbo enable row level security;
+revoke all on public.dash_no_qbo from anon, authenticated;
+insert into public.dash_no_qbo(company, why)
+  select id, 'Chair ruling 19 Dec 2026: Dash Publishing LLC has no QuickBooks; its Dash Books is its only books' from public.dash_companies where name = 'Dash Publishing LLC'
+  on conflict (company) do nothing;
+create or replace function public.dash_qbo_allowed(c uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from public.dash_no_qbo where company = c) $$;
+revoke all on function public.dash_qbo_allowed(uuid) from public, anon;
+grant execute on function public.dash_qbo_allowed(uuid) to authenticated;
+-- the queue skips such a company, and nobody can save a QuickBooks connection or queue record for it
+create or replace function public.books_qbo_queue() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare q public.dash_items%rowtype;
+begin
+  if coalesce(current_setting('dash.qbo', true), '') = 'on' then return null; end if;   -- a write made by the mirror itself
+  if exists (select 1 from public.dash_no_qbo where company = new.company) then return null; end if;   -- no QuickBooks for this company
+  select * into q from public.dash_items where company = new.company and product = 'books' and kind = 'qbomirror' and data->>'item' = new.id::text;
+  if not found then
+    insert into public.dash_items(company, product, kind, data)
+    values (new.company, 'books', 'qbomirror', jsonb_build_object('item', new.id::text, 'kind', new.kind, 'copy', new.data, 'version', new.version,
+            'status', 'Waiting', 'queued_at', now()::text));
+  elsif (q.data->>'version')::int is distinct from new.version then
+    update public.dash_items
+       set data = (q.data - 'error') || jsonb_build_object('copy', new.data, 'version', new.version, 'status', 'Waiting', 'queued_at', now()::text),
+           version = q.version + 1
+     where company = q.company and id = q.id;
+  end if;
+  return null;
+end $$;
+create or replace function public.dash_items_no_qbo() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.dash_no_qbo where company = new.company) then
+    raise exception 'No QuickBooks for this company: its Dash Books is its only books (the Chair, 19 Dec 2026)';
+  end if;
+  return new;
+end $$;
+drop trigger if exists dash_items_no_qbo on public.dash_items;
+create trigger dash_items_no_qbo before insert or update on public.dash_items
+  for each row when (new.product = 'books' and new.kind in ('qboconn', 'qbomirror')) execute function public.dash_items_no_qbo();
+delete from public.dash_items where product = 'books' and kind in ('qbomirror', 'qboconn') and company in (select company from public.dash_no_qbo);
+
 -- The result: the new company and what it holds, and the house it is joined to.
 select c.name as company, string_agg(e.product || ' ' || e.status, ', ') as holds,
-       (select name from public.pub_houses where core_company = c.id limit 1) as publishing_house
+       (select name from public.pub_houses where core_company = c.id limit 1) as publishing_house,
+       case when public.dash_qbo_allowed(c.id) then 'QuickBooks allowed' else 'No QuickBooks' end as quickbooks
 from public.dash_companies c join public.dash_entitlements e on e.company = c.id
 where c.name = 'Dash Publishing LLC' group by c.id, c.name;

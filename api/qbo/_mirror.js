@@ -142,6 +142,9 @@ export async function mirrorOne(qb, rec, ctx, cache) {
 export async function runMirror({ company, userToken, fetchImpl = fetch }) {
   const tids = []; const db = userRest(userToken, fetchImpl);
   if (!/^[0-9a-f-]{36}$/.test(String(company || ''))) throw new Error('Name the firm');
+  // Item 636 (the Chair, 19 Dec 2026): a company marked No QuickBooks (Dash Publishing LLC) is never mirrored. Asked before anything is read.
+  let allowed = true; try { allowed = await db('rpc/dash_qbo_allowed', { method: 'POST', body: { c: company } }); } catch (e) { if (!/dash_qbo_allowed|PGRST202|404/.test(String(e.message))) throw e; }
+  if (allowed === false) return { ok: false, error: 'No QuickBooks for this company: its Dash Books is its only books.', noqbo: true, tids };
   const conn = (await db(`dash_items?select=id,data&company=eq.${company}&product=eq.books&kind=eq.qboconn&limit=1`))[0];
   if (!conn || !conn.data || !conn.data.blob) return { ok: false, error: 'QuickBooks is not connected for the mirror yet', connect: true, tids };
   const s = unseal(conn.data.blob);
