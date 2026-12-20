@@ -10,7 +10,7 @@ export const env = (k, d) => process.env[k] || d;
 // Dash Mentorship is invitation only and is not sold through checkout.
 export const TIERS = ['starter', 'growth', 'pro'];
 export const PRODUCTS = {
-  crm: { name: 'Dash Raptor', origin: 'https://crm.dashriteadvisory.com' },
+  crm: { name: 'Dash Raptor', origin: 'https://raptor.dashriteadvisory.com' },
   growth: { name: 'Dash Growth', origin: 'https://growth.dashriteadvisory.com' },   /* Item 596 */
   ascend: { name: 'Dash Ascend', origin: 'https://ascend.dashriteadvisory.com' },
   books: { name: 'Dash Books', origin: 'https://books.dashriteadvisory.com' },
@@ -22,7 +22,7 @@ export const MEMBER_ONLY = { mentor: { name: 'Dash Mentorship', origin: 'https:/
 export const ACTIVE = ['active', 'trialing'];
 
 export const ASCEND_ORIGIN = 'https://ascend.dashriteadvisory.com';   // Item 579: Dash Ascend's own address
-export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); const own = Object.values(PRODUCTS).concat(Object.values(MEMBER_ONLY)).map(p => p.origin); own.forEach(o => { if (!l.includes(o)) l.push(o); }); return l; }   /* Item 585: every family address is allowed by default */
+export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); const own = Object.values(PRODUCTS).concat(Object.values(MEMBER_ONLY)).map(p => p.origin).concat(['https://crm.dashriteadvisory.com']);   /* Item 642: Dash Raptor's home is raptor.; the older crm. address serves the same page */ own.forEach(o => { if (!l.includes(o)) l.push(o); }); return l; }   /* Item 585: every family address is allowed by default */
 
 // Item 508 · the lock on endpoints that spend money (Claude and ElevenLabs): the request must come from an allowed
 // site, stay under a size cap and under a per-minute count for its address. A script can forge an Origin header, so

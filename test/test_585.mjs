@@ -6,6 +6,7 @@ const pc = await import('../api/public-config.js');
 let o = mkres(); await pc.default({ method: 'GET', headers: { origin: 'https://crm.dashriteadvisory.com' } }, o.res);
 const txt = JSON.stringify(o.json || {});
 ok(o.code === 200, 'public-config answers');
+ok(ss.origins().includes('https://raptor.dashriteadvisory.com') && ss.PRODUCTS.crm.origin === 'https://raptor.dashriteadvisory.com', 'Item 642: Dash Raptor lives at raptor.dashriteadvisory.com and is an allowed origin');
 ok(!/monthly|price|\$\d/i.test(txt), 'public-config carries no price (' + txt.slice(0, 120) + ')');
 ok(['crm', 'growth', 'ascend', 'books', 'legal', 'portal', 'learn'].every(k => o.json.products[k] && o.json.products[k].trial === true), 'the seven sellable products each offer the trial');
 ok(o.json.products.mentor && o.json.products.mentor.invitationOnly === true && o.json.products.mentor.trial === false, 'Dash Mentorship is invitation only');

@@ -45,7 +45,7 @@ export async function start(req, body) {
   const u = await currentUser(req); if (!u) return { code: 401, json: { ok: false, error: 'sign_in_needed' } };
   const company = String(body.company || ''); if (!/^[0-9a-f-]{36}$/.test(company)) return { code: 400, json: { ok: false, error: 'bad_request' } };
   const em = String(u.email || '').toLowerCase(); if (!(await member(company, em))) return { code: 403, json: { ok: false, error: 'not_a_member' } };
-  const back = safeReturn(String(body.back || '')) || 'https://crm.dashriteadvisory.com/';
+  const back = safeReturn(String(body.back || '')) || 'https://raptor.dashriteadvisory.com/';
   const P = p === 'microsoft' ? MS : GG; const q = new URLSearchParams({ client_id: cred(p).client_id, response_type: 'code', redirect_uri: redirectUri(), scope: P.scope, state: signState({ p, company, email: em, back }) });
   if (p === 'microsoft') { q.set('response_mode', 'query'); q.set('login_hint', em); } else { q.set('access_type', 'offline'); q.set('prompt', 'consent'); q.set('login_hint', em); q.set('include_granted_scopes', 'true'); }
   return { code: 200, json: { ok: true, url: P.auth + '?' + q.toString() } };

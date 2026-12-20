@@ -22,7 +22,7 @@ export function cors(req, res) {
   return false;
 }
 export function allowedOrigins() {
-  const own = ['https://196969.github.io', 'https://crm.dashriteadvisory.com', 'https://books.dashriteadvisory.com'];
+  const own = ['https://196969.github.io', 'https://raptor.dashriteadvisory.com', 'https://crm.dashriteadvisory.com', 'https://books.dashriteadvisory.com'];
   return env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(x => x.trim()).filter(Boolean).concat(own.filter(x => !env('ALLOW_ORIGIN', '').includes(x)));
 }
 // a page to return to after QuickBooks sign-in: only on a Dash address
