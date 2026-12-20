@@ -22,7 +22,7 @@ export const MEMBER_ONLY = { mentor: { name: 'Dash Mentorship', origin: 'https:/
 export const ACTIVE = ['active', 'trialing'];
 
 export const ASCEND_ORIGIN = 'https://ascend.dashriteadvisory.com';   // Item 579: Dash Ascend's own address
-export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); const own = Object.values(PRODUCTS).concat(Object.values(MEMBER_ONLY)).map(p => p.origin).concat(['https://crm.dashriteadvisory.com']);   /* Item 642: Dash Raptor's home is raptor.; the older crm. address serves the same page */ own.forEach(o => { if (!l.includes(o)) l.push(o); }); return l; }   /* Item 585: every family address is allowed by default */
+export function origins() { const l = env('ALLOW_ORIGIN', 'https://196969.github.io').split(',').map(s => s.trim()).filter(Boolean); const own = Object.values(PRODUCTS).concat(Object.values(MEMBER_ONLY)).map(p => p.origin).concat(['https://crm.dashriteadvisory.com', 'https://publishing.dashriteadvisory.com']);   /* Item 642: Dash Raptor's home is raptor.; the older crm. address serves the same page. Item 644: Dash Publishing's own address (not a sold product, so not in PRODUCTS) */ own.forEach(o => { if (!l.includes(o)) l.push(o); }); return l; }   /* Item 585: every family address is allowed by default */
 
 // Item 508 · the lock on endpoints that spend money (Claude and ElevenLabs): the request must come from an allowed
 // site, stay under a size cap and under a per-minute count for its address. A script can forge an Origin header, so
