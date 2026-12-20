@@ -1,0 +1,258 @@
+#!/bin/bash
+# Item 643 · tests for 033 (Dash Books stands alone: setting and close kinds, closed months enforced in the database), on top of every 024-032 test.
+# Item 642 · tests for 032 (Dash Raptor stands alone: four new kinds, DashRite holds crm, the standalone stage names move HOT Leads rows back), on top of every 024-031 test.
+# Item 641 · tests for 031 (Dash CRM is now Dash Raptor), on top of every 024-028 test, with 030 run before it (029 names the live company and is not run here).
+# Item 618 · tests for 028 (clicks, variants, row owners), on top of every 024-027 test. Item 617 · tests for 027 (Paid -> Client, the QuickBooks mirror queue, cost by market, minutes per touch), on top of every 024-026 test.
+# Item 616 · tests for 026 (an open counts only once the email is sent), on top of 024 and 025. Item 615 · tests for 025 (the hand-off flows back to the HOT Leads row), on top of the 024 tests. Item 613 · tests for 024 (HOT Leads on Dash Core: shared stages, touches, opens counted without signing in, the hand-off to Growth and CRM)
+# and Supabase's default wide grants made BEFORE the migrations run, so the policies, revokes and guards are what refuse.
+# Each test states its expected answer.
+set -u
+DB=dash_bk33_test; P="psql -X -q -v ON_ERROR_STOP=0 -d $DB"
+dropdb --if-exists $DB 2>/dev/null; createdb $DB
+psql -X -q -d $DB <<'SQL' 2>/dev/null
+create role anon nologin; create role authenticated nologin;
+SQL
+psql -X -q -d $DB <<'SQL' 2>/dev/null
+create schema auth;
+create table auth.users (id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('email', nullif(current_setting('request.jwt.claim.email', true), '')) $$;
+grant usage on schema auth to anon, authenticated; grant execute on all functions in schema auth to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+grant usage on schema public to anon, authenticated;
+insert into auth.users values ('00000000-0000-0000-0000-00000000000a'),('00000000-0000-0000-0000-0000000000b1'),('00000000-0000-0000-0000-0000000000c1'),
+ ('00000000-0000-0000-0000-0000000000c2'),('00000000-0000-0000-0000-0000000000d9'),('00000000-0000-0000-0000-0000000000e1');
+SQL
+D=$(dirname "$0")
+for f in schema.sql 002_erp_foundation.sql 003_webhook_events.sql 004_ascend.sql 005_ascend_v2.sql 006_publishing.sql 007_ascend_v3.sql 008_ascend_v4.sql 009_publishing_signup.sql 010_ascend_v5.sql 011_ascend_ms_verified.sql 012_ascend_push.sql; do psql -X -q -d $DB -f "$D/$f" >/dev/null 2>&1; done
+psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/013_dash_core.sql" >/dev/null || { echo "013 FAILED"; exit 1; }
+psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/014_dash_items.sql" >/dev/null || { echo "014 FAILED"; exit 1; }
+for f in 015_mentorship.sql 016_client_portal.sql 017_books.sql 018_legal.sql 019_learning.sql 020_ascend_v6.sql 021_growth_and_gaps.sql; do for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "$f FAILED"; exit 1; }; done; done
+psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/014_dash_items.sql" >/dev/null || { echo "MIGRATION NOT RE-RUNNABLE"; exit 1; }
+OP=00000000-0000-0000-0000-00000000000a; O1=00000000-0000-0000-0000-0000000000b1; O2=00000000-0000-0000-0000-0000000000c1
+MB=00000000-0000-0000-0000-0000000000c2; ST=00000000-0000-0000-0000-0000000000d9; AD=00000000-0000-0000-0000-0000000000e1
+declare -A MAIL=([$OP]=TEdick@dashriteadvisory.com [$O1]=owner@one.test [$O2]=owner@two.test [$MB]=mia@one.test [$ST]=stranger@else.test [$AD]=ada@one.test)
+pick(){ if grep -q ERROR <<<"$1"; then grep ERROR <<<"$1" | head -1; else grep -v '^$' <<<"$1" | tail -1; fi; }
+as(){ local who=$1; shift; pick "$($P -t -A -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$who'; set local request.jwt.claim.email = '$(tr A-Z a-z <<<"${MAIL[$who]}")'; $*; commit;" 2>&1)"; }
+anon(){ pick "$($P -t -A -c "begin; set local role anon; $*; commit;" 2>&1)"; }
+uuid(){ grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' <<<"$1" | head -1; }
+hk(){ psql -X -q -t -A -d $DB -c "select public.dash_before_user_created('{\"user\":{\"email\":\"$1\",\"user_metadata\":{\"app\":\"$2\",\"trial\":\"$3\"}}}'::jsonb)" 2>&1; }
+pass=0; fail=0
+check(){ local name=$1 got=$2 want=$3; if [[ "$got" == *"$want"* ]]; then pass=$((pass+1)); echo "PASS  $name"; else fail=$((fail+1)); echo "FAIL  $name  (got: $got | want: $want)"; fi; }
+ins(){ local who=$1 c=$2 p=$3 k=$4 d=$5; as $who "insert into public.dash_items(company,product,kind,data) values ('$c','$p','$k','$d') returning kind"; }
+# An Ascend company set up before 022 runs, so the migration's join of existing companies is proved.
+AC1=$(uuid "$(as $OP "select public.ascend_create_company('Old Ascend Co','full','owner@one.test','Olive Owner')")")
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/022_links_capture_sync_ascend.sql" >/dev/null || { echo "022 FAILED"; exit 1; }; done
+sq(){ psql -X -t -A -d $DB -c "$1" 2>&1 | tail -1; }
+# ---- Dash Ascend on Dash Core
+CC1=$(sq "select core_company from public.ascend_companies where id='$AC1'")
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/023_cepo_legal_erp.sql" >/dev/null || { echo "023 FAILED"; exit 1; }; done
+sq(){ psql -X -t -A -d $DB -c "$1" 2>&1 | tail -1; }
+ains(){ local who=$1 k=$2 pid=$3 d=$4; as $who "insert into public.ascend_items(company_id,kind,person_id,author_id,data) values ('$AC1','$k',$pid,public.ascend_me('$AC1'),'$d') returning id"; }
+CC1=$(sq "select core_company from public.ascend_companies where id='$AC1'")
+as $O1 "select public.ascend_claim()" >/dev/null
+as $O1 "insert into public.ascend_people(company_id,email,name,access) values ('$AC1','ada@one.test','Ada Lane','employee')" >/dev/null
+as $AD "select public.ascend_claim()" >/dev/null
+ADA=$(sq "select id from public.ascend_people where company_id='$AC1' and email='ada@one.test'")
+as $O1 "select public.dash_add_trial('$CC1','growth'); select public.dash_add_trial('$CC1','crm'); select public.dash_add_trial('$CC1','books'); select public.dash_add_trial('$CC1','portal'); select public.dash_add_trial('$CC1','learn'); select public.dash_add_trial('$CC1','legal')" >/dev/null; sq "insert into public.dash_entitlements(company,product,status,tier) values ('$CC1','mentor','active','pro') on conflict do nothing" >/dev/null
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/024_hotleads.sql" >/dev/null || { echo "024 FAILED"; exit 1; }; done
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/026_hotleads_armed.sql" >/dev/null || { echo "026 FAILED"; exit 1; }; done
+# ---- shared stages
+R1=$(as $O1 "select public.hl_stage_put('$CC1','georgia.html','4','Cooks Pest Control','Reached')")
+check "1 stage: a member sets a row's stage" "$R1" '"stage": "Reached"'
+as $O1 "select public.hl_stage_put('$CC1','georgia.html','4','Cooks Pest Control','Replied')" >/dev/null
+check "2 stage: the same row is updated, never duplicated" "$(sq "select count(*)||' '||max(data->>'stage') from public.dash_items where company='$CC1' and kind='hlrow'")" "1 Replied"
+check "3 stage: a second person on another device reads it" "$(as $AD "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow'")" "Replied"
+check "4 stage: a stale write is refused" "$(as $O1 "select public.hl_stage_put('$CC1','georgia.html','4','Cooks Pest Control','Meeting',null,1)")" "Stale write refused"
+check "5 stage: an unknown stage is refused" "$(as $O1 "select public.hl_stage_put('$CC1','georgia.html','4','Cooks Pest Control','Maybe')")" "Unknown stage"
+check "6 stage: a bad page name is refused" "$(as $O1 "select public.hl_stage_put('$CC1','../x','4','X','New')")" "named by its page"
+check "7 stage: a stranger reads nothing" "$(as $ST "select count(*) from public.dash_items where kind='hlrow'")" "0"
+check "8 stage: a stranger cannot write into the firm" "$(as $ST "select public.hl_stage_put('$CC1','georgia.html','9','X','New')")" "ERROR"
+check "9 stage: anonymous cannot call it" "$(anon "select public.hl_stage_put('$CC1','georgia.html','9','X','New')")" "permission denied"
+# ---- touches and opens
+T=$(as $O1 "select public.hl_touch_log('$CC1','georgia.html','4',2,'email','Brian@CooksPest.com','2026-12-15')")
+check "10 touch: a touch returns its open token" "$T" "-"
+check "11 touch: the address is kept only as a hash" "$(sq "select (data ? 'addr_hash')::text||' '||(data::text ilike '%cookspest%')::text from public.dash_items where kind='hltouch'")" "true false"
+check "12 touch: a seventh touch is refused" "$(as $O1 "select public.hl_touch_log('$CC1','georgia.html','4',7,'email')")" "numbered 1 to 6"
+check "13a open: a draft's image answers before the send" "$(anon "select public.hl_open('$T')")" "t"
+check "13b open: the sender viewing the draft counts no open" "$(sq "select data->>'opens' from public.dash_items where kind='hltouch'")" "0"
+check "13c arm: anonymous cannot mark a touch sent" "$(anon "select public.hl_arm('$CC1','georgia.html','4',2)")" "permission denied"
+check "13d arm: a stranger cannot mark a firm's touch sent" "$(as $ST "select public.hl_arm('$CC1','georgia.html','4',2)")" "f"
+check "13e arm: a member marks the touch sent" "$(as $O1 "select public.hl_arm('$CC1','georgia.html','4',2,now()-interval '1 minute')")" "t"
+check "13f arm: an armed touch is never armed again" "$(as $O1 "select public.hl_arm('$CC1','georgia.html','4',2)")" "f"
+check "13 open: after the send the image counts an open without signing in" "$(anon "select public.hl_open('$T')")" "t"
+anon "select public.hl_open('$T')" >/dev/null
+check "14 open: a repeat inside a minute is the same open" "$(sq "select data->>'opens' from public.dash_items where kind='hltouch'")" "1"
+check "15 open: an unknown token counts nothing" "$(anon "select public.hl_open('00000000-0000-0000-0000-000000000000')")" "f"
+check "16 open: a malformed token counts nothing" "$(anon "select public.hl_open('x'' or 1=1 --')")" "f"
+check "17 open: anonymous still reads no records" "$(anon "select count(*) from public.dash_items")" "permission denied"
+# ---- hand-off: HOT Leads → Growth → CRM
+A=$(as $O1 "select public.hl_handoff('$CC1','georgia.html','4','{\"company\":\"Cooks Pest Control\",\"dm\":\"Brian Cook\",\"title\":\"President\",\"email\":\"brian@cookspest.com\",\"city\":\"Decatur\",\"state\":\"AL\"}')")
+check "18 hand-off: a Growth account is marked Handed to Dash CRM" "$(sq "select data->>'status' from public.dash_items where company='$CC1' and kind='account'")" "Handed to Dash CRM"
+check "19 hand-off: the CRM company exists" "$(sq "select data->>'name' from public.dash_items where company='$CC1' and product='crm' and kind='company'")" "Cooks Pest Control"
+check "20 hand-off: the decision maker is a CRM contact" "$(sq "select data->>'email' from public.dash_items where company='$CC1' and product='crm' and kind='contact'")" "brian@cookspest.com"
+check "21 hand-off: the HOT Leads row reads Handed to Dash CRM" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow'")" "Handed to Dash CRM"
+as $O1 "select public.hl_handoff('$CC1','georgia.html','4','{\"company\":\"Cooks Pest Control\",\"dm\":\"Brian Cook\"}')" >/dev/null
+check "22 hand-off: a second hand-off adds no duplicate" "$(sq "select count(*) from public.dash_items where company='$CC1' and kind in ('account','prospect')")" "2"
+check "23 hand-off: the CRM contact is not duplicated" "$(sq "select count(*) from public.dash_items where company='$CC1' and product='crm' and kind='contact'")" "1"
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/025_hotleads_back.sql" >/dev/null || { echo "025 FAILED"; exit 1; }; done
+CO=$(sq "select id from public.dash_items where company='$CC1' and product='crm' and kind='company'")
+stage(){ sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow'"; }
+DL=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','deal','{\"name\":\"Cooks first look\",\"company\":\"$CO\",\"stage\":\"Lead\"}') returning id")")
+check "24 back: a new deal at Lead does not move the row" "$(stage)" "Handed to Dash CRM"
+as $O1 "update public.dash_items set data=data||'{\"stage\":\"Qualified\"}' , version=version+1 where id='$DL'" >/dev/null
+check "25 back: Qualified does not move a handed row backward" "$(stage)" "Handed to Dash CRM"
+as $O1 "update public.dash_items set data=data||'{\"stage\":\"Proposal\"}' , version=version+1 where id='$DL'" >/dev/null
+check "26 back: Proposal holds (same rank as handed)" "$(stage)" "Handed to Dash CRM"
+PC=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','legal','contract','{\"name\":\"Engagement\",\"party\":\"Cooks Pest Control\",\"type\":\"Customer\",\"status\":\"Draft\"}') returning id")")
+as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','legal','signature','{\"contract\":\"$PC\",\"signer\":\"Brian Cook\",\"status\":\"Requested\"}')" >/dev/null
+SG=$(sq "select id from public.dash_items where company='$CC1' and kind='signature'")
+as $O1 "update public.dash_items set data=data||'{\"status\":\"Signed\"}' , version=version+1 where id='$SG'" >/dev/null
+check "27 back: an e-signature on the contract moves the row to Won" "$(stage)" "Won"
+as $O1 "update public.dash_items set data=data||'{\"stage\":\"Lost\"}' , version=version+1 where id='$DL'" >/dev/null
+check "28 back: Lost never overwrites Won" "$(stage)" "Won"
+check "29 back: every move is in the link log" "$(sq "select count(*) from public.dash_link_log where company='$CC1' and rule='hl_back'")" "1"
+as $O1 "select public.hl_stage_put('$CC1','texas.html','7','Acme Drill','Reached')" >/dev/null
+CL=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','portal','client','{\"name\":\"Acme Drill\",\"status\":\"Onboarding\"}') returning id")")
+MT=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','portal','meeting','{\"client\":\"$CL\",\"topic\":\"First look\",\"status\":\"Requested\"}') returning id")")
+as $O1 "update public.dash_items set data=data||'{\"status\":\"Booked\"}' , version=version+1 where id='$MT'" >/dev/null
+check "30 back: a booked meeting moves the row to Meeting" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Acme Drill'")" "Meeting"
+CO2=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','company','{\"name\":\"Acme Drill\"}') returning id")")
+as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','deal','{\"name\":\"Acme\",\"company\":\"$CO2\",\"stage\":\"Negotiation\"}')" >/dev/null
+check "31 back: a deal in Negotiation moves Meeting to Proposal" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Acme Drill'")" "Proposal"
+check "32 back: a stranger cannot call the mover" "$(as $ST "select public.hl_back_move('$CC1','Acme Drill','Won','x')")" "permission denied"
+check "33 back: no other firm's rows are touched" "$(sq "select count(*) from public.dash_items where kind='hlrow' and company<>'$CC1'")" "0"
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/027_paid_mirror_timing.sql" >/dev/null || { echo "027 FAILED"; exit 1; }; done
+# ---- 027 · Paid -> Client
+check "34 027: the earlier rulings still hold (Won stays Won after 027)" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Cooks Pest Control'")" "Won"
+INV=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','books','invoice','{\"no\":\"INV-1001\",\"customer\":\"Acme Drill\",\"amount\":\"4500\",\"status\":\"Sent\"}') returning id")")
+check "35 paid: a sent invoice does not move the row" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Acme Drill'")" "Proposal"
+as $O1 "update public.dash_items set data=data||'{\"status\":\"Paid\"}', version=version+1 where id='$INV'" >/dev/null
+check "36 paid: an invoice marked Paid moves the row to Client" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Acme Drill'")" "Client"
+as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','deal','{\"name\":\"Acme 2\",\"company\":\"$CO2\",\"stage\":\"Lost\"}')" >/dev/null
+check "37 paid: Lost never overwrites Client" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'company'='Acme Drill'")" "Client"
+check "38 paid: a member may set Client by hand" "$(as $O1 "select public.hl_stage_put('$CC1','ohio.html','3','Buckeye Co','Client')")" '"stage": "Client"'
+check "39 paid: the move is in the link log" "$(sq "select count(*) from public.dash_link_log where company='$CC1' and rule='hl_back' and note like '%stage Client%'")" "1"
+# ---- 027 · the QuickBooks mirror queue
+check "40 mirror: every Books invoice is queued" "$(sq "select data->>'status'||' '||(data->'copy'->>'no') from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "Waiting INV-1001"
+check "41 mirror: one queue record per Books record, however often it changes" "$(sq "select count(*) from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "1"
+check "42 mirror: the queue holds the latest copy" "$(sq "select data->'copy'->>'status' from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "Paid"
+check "43 mirror: a member (staff) cannot read the queue" "$(as $AD "select count(*) from public.dash_items where kind='qbomirror'")" "0"
+check "44 mirror: a stranger cannot report a mirror" "$(as $ST "select public.books_qbo_done('$CC1','$INV','77','0')")" "f"
+check "45 mirror: the owner records the QuickBooks id" "$(as $O1 "select public.books_qbo_done('$CC1','$INV','77','0')")" "t"
+check "46 mirror: the record reads Mirrored with its QuickBooks id" "$(sq "select data->>'status'||' '||(data->>'qbo_id') from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "Mirrored 77"
+as $O1 "update public.dash_items set data=data||'{\"due\":\"2027-01-15\"}', version=version+1 where id='$INV'" >/dev/null
+check "47 mirror: a later change queues it again and keeps the QuickBooks id" "$(sq "select data->>'status'||' '||(data->>'qbo_id') from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "Waiting 77"
+check "48 mirror: a refusal is recorded with its reason" "$(as $O1 "select public.books_qbo_done('$CC1','$INV',null,null,'Customer not found')"; sq "select data->>'status'||' '||(data->>'error') from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'item'='$INV'")" "Refused Customer not found"
+as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','books','bill','{\"vendor\":\"Voila Norbert\",\"amount\":\"\$49.00\",\"date\":\"2026-12-10\",\"market\":\"Illinois\"}'), ('$CC1','books','bill','{\"vendor\":\"Reoon\",\"amount\":\"12.50\",\"date\":\"2026-12-11\",\"market\":\"South Carolina\"}'), ('$CC1','books','bill','{\"vendor\":\"Vercel\",\"amount\":\"20\",\"date\":\"2026-12-12\"}')" >/dev/null
+check "49 mirror: bills are queued too" "$(sq "select count(*) from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'kind'='bill'")" "3"
+check "50 mirror: receipts and journals are not queued" "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','books','journal','{\"memo\":\"x\"}') returning kind" >/dev/null; sq "select count(*) from public.dash_items where company='$CC1' and kind='qbomirror' and data->>'kind'='journal'")" "0"
+# ---- 027 · cost by market
+check "51 cost: bills total by market" "$(as $O1 "select string_agg(market||'='||amount, ', ' order by market) from public.books_cost_by_market('$CC1','2026-01-01')")" "Illinois=49.00, Not tagged=20.00, South Carolina=12.50"
+check "52 cost: a stranger sees nothing" "$(as $ST "select count(*) from public.books_cost_by_market('$CC1','2026-01-01')")" "0"
+check "53 cost: anonymous cannot call it" "$(anon "select * from public.books_cost_by_market('$CC1')")" "permission denied"
+# ---- 027 · minutes per touch
+check "54 time: a member records the seconds a touch took" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','4',2,95)")" "t"
+check "55 time: seconds add up across sittings" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','4',2,25)"; sq "select data->>'secs' from public.dash_items where company='$CC1' and kind='hltouch' and data->>'key'='4' order by created_at desc limit 1")" "120"
+check "56 time: an impossible time is refused" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','4',2,99999)")" "between 1 second and 4 hours"
+check "57 time: anonymous cannot call it" "$(anon "select public.hl_touch_time('$CC1','georgia.html','4',2,10)")" "permission denied"
+check "58 time: a stranger cannot time a firm's touch" "$(as $ST "select public.hl_touch_time('$CC1','georgia.html','4',2,10)")" "f"
+# ---- 027 · the mirror's connection
+check "59 conn: the owner saves the sealed connection" "$(as $O1 "select public.books_qbo_conn_put('$CC1','sealedblobA','9341')")" "t"
+check "60 conn: saving again replaces it, one record only" "$(as $O1 "select public.books_qbo_conn_put('$CC1','sealedblobB')"; sq "select count(*)||' '||max(data->>'blob')||' '||max(data->>'realm') from public.dash_items where company='$CC1' and kind='qboconn'")" "1 sealedblobB 9341"
+check "61 conn: staff cannot read it" "$(as $AD "select count(*) from public.dash_items where kind='qboconn'")" "0"
+check "62 conn: a stranger cannot write it" "$(as $ST "select public.books_qbo_conn_put('$CC1','x')")" "ERROR"
+check "63 conn: the connection is not itself queued for QuickBooks" "$(sq "select count(*) from public.dash_items where kind='qbomirror' and data->>'kind'='qboconn'")" "0"
+check "64 time: with no week named, the row's newest touch takes the time" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','4',null,30)"; sq "select data->>'secs' from public.dash_items where company='$CC1' and kind='hltouch' and data->>'key'='4' order by created_at desc limit 1")" "150"
+check "65 time: a row with no touch answers false, so the page keeps the time to try again" "$(as $O1 "select public.hl_touch_time('$CC1','georgia.html','99',null,30)")" "f"
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/028_clicks_variants_owners.sql" >/dev/null || { echo "028 FAILED"; exit 1; }; done
+# ---- 028 · clicks
+T2=$(as $O1 "select public.hl_touch_log('$CC1','ohio.html','8',1,'email','x@y.com')")
+check "66 click: a draft's link answers but counts nothing" "$(anon "select public.hl_click('$T2')"; sq "select coalesce(data->>'clicks','0') from public.dash_items where data->>'token'='$T2'")" "0"
+as $O1 "select public.hl_arm('$CC1','ohio.html','8',1,now())" >/dev/null
+check "67 click: a click in the first two minutes is kept apart as a scan" "$(anon "select public.hl_click('$T2')"; sq "select coalesce(data->>'scans','0')||' '||coalesce(data->>'clicks','0') from public.dash_items where data->>'token'='$T2'")" "1 0"
+sq "update public.dash_items set data=data||jsonb_build_object('armed_at',(now()-interval '1 hour')::text), version=version+1 where data->>'token'='$T2'" >/dev/null
+check "68 click: a later click counts as a person" "$(anon "select public.hl_click('$T2')"; sq "select data->>'clicks' from public.dash_items where data->>'token'='$T2'")" "1"
+check "69 click: an unknown token is false" "$(anon "select public.hl_click('00000000-0000-0000-0000-000000000000')")" "f"
+check "70 click: a malformed token is false" "$(anon "select public.hl_click('x'' or 1=1')")" "f"
+# ---- 028 · variants
+check "71 variant: a member tags the touch's subject variant" "$(as $O1 "select public.hl_touch_tag('$CC1','ohio.html','8',1,'B')"; sq "select data->>'variant' from public.dash_items where data->>'token'='$T2'")" "B"
+check "72 variant: anything but one capital letter is refused" "$(as $O1 "select public.hl_touch_tag('$CC1','ohio.html','8',1,'b2')")" "one capital letter"
+check "73 variant: anonymous cannot tag" "$(anon "select public.hl_touch_tag('$CC1','ohio.html','8',1,'A')")" "permission denied"
+# ---- 028 · owners
+check "74 owner: a member gives a row an owner" "$(as $O1 "select public.hl_row_owner('$CC1','ohio.html','3','Buckeye Co','Ed@One.test')"; sq "select data->>'owner'||' '||(data->>'stage') from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='3'")" "ed@one.test Client"
+check "75 owner: a new row is made at New with its owner" "$(as $O1 "select public.hl_row_owner('$CC1','ohio.html','44','Ohio Forge','mia@one.test')"; sq "select data->>'stage'||' '||(data->>'owner') from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='44'")" "New mia@one.test"
+check "76 owner: clearing the owner removes it" "$(as $O1 "select public.hl_row_owner('$CC1','ohio.html','44','Ohio Forge',null)"; sq "select coalesce(data->>'owner','none') from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='44'")" "none"
+check "77 owner: a bad email is refused" "$(as $O1 "select public.hl_row_owner('$CC1','ohio.html','44','Ohio Forge','nobody')")" "firm member"
+check "78 owner: a stranger cannot set an owner in the firm" "$(as $ST "select public.hl_row_owner('$CC1','ohio.html','45','X','a@b.co')")" "ERROR"
+# ---- 031 · Dash CRM is now Dash Raptor (Item 641)
+LOG0=$(sq "select count(*) from public.dash_link_log where company='$CC1' and rule='growth_to_crm'")
+CRM0=$(sq "select count(*) from public.dash_items where company='$CC1' and product='crm'")
+LF0=$(sq "select count(*) from public.dash_items where data->>'linked_from'='Dash CRM'")
+for f in 030_ties_publishing_ascend.sql; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/$f" >/dev/null || { echo "$f FAILED"; exit 1; }; done
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/031_raptor_name.sql" >/dev/null || { echo "031 FAILED (run $n)"; exit 1; }; done
+check "79 raptor: the handed Growth account now reads Handed to Dash Raptor" "$(sq "select data->>'status' from public.dash_items where company='$CC1' and kind='account' and data->>'name'='Cooks Pest Control'")" "Handed to Dash Raptor"
+check "80 raptor: a row that moved on past the hand-off (Won) is left as it is" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'page'='georgia.html' and data->>'key'='4'")" "Won"
+check "81 raptor: no stored record keeps the old name" "$(sq "select count(*) from public.dash_items where data->>'status'='Handed to Dash CRM' or data->>'stage'='Handed to Dash CRM' or data->>'linked_from'='Dash CRM'")" "0"
+check "82 raptor: the rename hands nothing over twice (link log)" "$(sq "select count(*) from public.dash_link_log where company='$CC1' and rule='growth_to_crm'")" "$LOG0"
+check "83 raptor: the rename makes no new Raptor records" "$(sq "select count(*) from public.dash_items where company='$CC1' and product='crm'")" "$CRM0"
+check "84 raptor: records once linked from Dash CRM are relabelled" "$(sq "select count(*) from public.dash_items where data->>'linked_from'='Dash Raptor'")" "$LF0"
+check "85 raptor: the old stage name is still accepted, stored under the new one" "$(as $O1 "select public.hl_stage_put('$CC1','ohio.html','46','Old Name Co','Handed to Dash CRM')"; sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='46'")" "Handed to Dash Raptor"
+as $O1 "select public.hl_handoff('$CC1','texas.html','9','{\"company\":\"Lone Star Forge\",\"dm\":\"Ann Smith\",\"email\":\"ann@lonestarforge.com\"}')" >/dev/null
+check "86 raptor: a new hand-off marks the account Handed to Dash Raptor" "$(sq "select data->>'status' from public.dash_items where company='$CC1' and kind='account' and data->>'name'='Lone Star Forge'")" "Handed to Dash Raptor"
+check "87 raptor: and its HOT Leads row reads Handed to Dash Raptor" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'page'='texas.html' and data->>'key'='9'")" "Handed to Dash Raptor"
+check "88 raptor: and it reaches Raptor as a company" "$(sq "select count(*) from public.dash_items where company='$CC1' and product='crm' and kind='company' and data->>'name'='Lone Star Forge'")" "1"
+check "89 raptor: the link log names Dash Raptor" "$(sq "select note from public.dash_link_log where company='$CC1' and rule='growth_to_crm' order by at desc limit 1")" "handed to Dash Raptor"
+check "90 raptor: a handed row ranks with Proposal" "$(sq "select public.hl_rank('Handed to Dash Raptor')")" "4"
+# ---- 032 · Dash Raptor stands alone (Item 642)
+psql -X -q -d $DB -c "insert into public.dash_companies(id,name) values ('6b32e3a3-7f0c-43ab-a2eb-1495bbd21815','DashRite Advisory LLC') on conflict do nothing" >/dev/null 2>&1
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/032_raptor_standalone.sql" >/dev/null || { echo "032 FAILED (run $n)"; exit 1; }; done
+ADR=$(sq "select role from public.dash_members where company='$CC1' and email='ada@one.test'")
+check "91 raptor kinds: the four new kinds are ruled" "$(sq "select count(*) from public.dash_kind_rules where product='crm' and kind in ('lead','sequence','enrollment','setting')")" "4"
+check "92 lead: a member adds a lead" "$(ins $O1 $CC1 crm lead '{"name":"Hannah Cole","company_name":"Coastal Kitchen","status":"New"}')" "lead"
+check "93 lead: a second person reads it" "$(as $AD "select count(*) from public.dash_items where company='$CC1' and product='crm' and kind='lead'")" "1"
+check "94 lead: a stranger reads none" "$(as $ST "select count(*) from public.dash_items where product='crm' and kind='lead'")" "0"
+check "95 lead: a stranger cannot add one" "$(ins $ST $CC1 crm lead '{"name":"X"}')" "ERROR"
+check "96 setting: the owner saves the pipeline" "$(ins $O1 $CC1 crm setting '{"key":"pipeline","stages":[["Lead in",10],["Qualified",25]]}')" "setting"
+if [ "$ADR" = "member" ] || [ "$ADR" = "guest" ]; then
+  check "97 setting: a $ADR cannot change the pipeline" "$(ins $AD $CC1 crm setting '{"key":"pipeline2"}')" "ERROR"
+  check "98 sequence: a $ADR cannot build a sequence" "$(ins $AD $CC1 crm sequence '{"name":"S"}')" "ERROR"
+else
+  check "97 setting: ada's role ($ADR) is ruled" "$(sq "select count(*) from public.dash_kind_rules where product='crm' and kind='setting' and '$ADR' = any(write_roles)")" "1"
+  check "98 sequence: ada's role ($ADR) is ruled" "$(sq "select count(*) from public.dash_kind_rules where product='crm' and kind='sequence'")" "1"
+fi
+check "99 sequence: the owner builds one" "$(ins $O1 $CC1 crm sequence '{"name":"Owner intro","steps":[{"channel":"Email","subject":"Hi"}]}')" "sequence"
+check "100 enrollment: the owner enrolls a contact" "$(ins $O1 $CC1 crm enrollment '{"contact":"x","sequence":"y","step":0,"status":"Active"}')" "enrollment"
+check "101 versions: a stale Raptor write changes nothing" "$(as $O1 "update public.dash_items set data=data||'{\"status\":\"Working\"}', version=version+5 where company='$CC1' and product='crm' and kind='lead'")" "ERROR"
+check "102 grant: DashRite holds crm pro active" "$(sq "select tier||' '||status from public.dash_entitlements where company='6b32e3a3-7f0c-43ab-a2eb-1495bbd21815' and product='crm'")" "pro active"
+check "103 grant: one audit row, however often 032 runs" "$(sq "select count(*) from public.dash_audit where company='6b32e3a3-7f0c-43ab-a2eb-1495bbd21815' and what like 'DashRite set crm (Dash Raptor)%'")" "1"
+CO=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','company','{\"name\":\"Peach State Plumbing\"}') returning id")")
+as $O1 "select public.hl_stage_put('$CC1','georgia.html','21','Peach State Plumbing','Reached')" >/dev/null
+DL=$(uuid "$(as $O1 "insert into public.dash_items(company,product,kind,data) values ('$CC1','crm','deal','{\"name\":\"Peach deal\",\"company\":\"$CO\",\"stage\":\"Lead in\"}') returning id")")
+as $O1 "update public.dash_items set data=data||'{\"stage\":\"Meeting held\"}', version=version+1 where company='$CC1' and id='$DL'" >/dev/null
+check "104 back-flow: a deal at Meeting held moves its HOT Leads row to Meeting" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='21'")" "Meeting"
+as $O1 "update public.dash_items set data=data||'{\"stage\":\"Proposal sent\"}', version=version+1 where company='$CC1' and id='$DL'" >/dev/null
+check "105 back-flow: a deal at Proposal sent moves it to Proposal" "$(sq "select data->>'stage' from public.dash_items where company='$CC1' and kind='hlrow' and data->>'key'='21'")" "Proposal"
+check "106 back-flow: the older stage names are still mapped" "$(sq "select position('Negotiation' in prosrc) > 0 from pg_proc where proname='hl_back_links'")" "t"
+# ---- 033 · Dash Books stands alone (Item 643)
+for n in 1 2; do psql -X -q -v ON_ERROR_STOP=1 -d $DB -f "$D/033_books_standalone.sql" >/dev/null || { echo "033 FAILED (run $n)"; exit 1; }; done
+check "107 books kinds: setting and close are ruled" "$(sq "select count(*) from public.dash_kind_rules where product='books' and kind in ('setting','close')")" "2"
+check "108 open books: a member of the firm adds a statement line in November" "$(ins $O1 $CC1 books statement '{"date":"2026-11-10","description":"Nov line","amount":"-50"}')" "statement"
+check "109 settings: the owner closes the books through 30 Nov" "$(ins $O1 $CC1 books setting '{"key":"books","lock_date":"2026-11-30"}')" "setting"
+check "110 closed: a new line dated in November is refused" "$(ins $O1 $CC1 books statement '{"date":"2026-11-20","description":"late","amount":"-5"}')" "month is closed"
+check "111 closed: a new line dated in December is accepted" "$(ins $O1 $CC1 books statement '{"date":"2026-12-02","description":"Dec line","amount":"-7"}')" "statement"
+check "112 closed: changing the November line is refused" "$(as $O1 "update public.dash_items set data=data||'{\"amount\":\"-60\"}', version=version+1 where company='$CC1' and product='books' and kind='statement' and data->>'description'='Nov line'")" "month is closed"
+check "113 closed: moving the December line into November is refused" "$(as $O1 "update public.dash_items set data=data||'{\"date\":\"2026-11-29\"}', version=version+1 where company='$CC1' and product='books' and kind='statement' and data->>'description'='Dec line'")" "month is closed"
+check "114 closed: removing the November line is refused" "$(as $O1 "delete from public.dash_items where company='$CC1' and product='books' and kind='statement' and data->>'description'='Nov line'")" "month is closed"
+check "115 closed: payroll dated by its period is held too" "$(ins $O1 $CC1 books payrun '{"period":"2026-11-15","paydate":"2026-12-01","gross":"100"}')" "month is closed"
+check "116 closed: an undated record (a supplier) is not held" "$(ins $O1 $CC1 books supplier '{"name":"Acme Supply"}')" "supplier"
+check "117 close log: the owner records the close" "$(ins $O1 $CC1 books close '{"month":"2026-11","status":"Closed"}')" "close"
+check "118 close log: nobody removes a close line" "$(as $O1 "delete from public.dash_items where company='$CC1' and product='books' and kind='close' returning id")" ""
+check "119 close log: it is still there" "$(sq "select count(*) from public.dash_items where company='$CC1' and product='books' and kind='close'")" "1"
+check "120 reopen: the owner moves the date back to 31 Oct" "$(as $O1 "update public.dash_items set data=data||'{\"lock_date\":\"2026-10-31\"}', version=version+1 where company='$CC1' and product='books' and kind='setting' returning kind")" "setting"
+check "121 reopened: the November line can be changed again" "$(as $O1 "update public.dash_items set data=data||'{\"amount\":\"-60\"}', version=version+1 where company='$CC1' and product='books' and kind='statement' and data->>'description'='Nov line' returning data->>'amount'")" "-60"
+check "122 hand-off: a link from another Dash app is never refused" "$(sq "select set_config('dash.link','on',false); insert into public.dash_items(company,product,kind,data) values ('$CC1','books','bill','{\"ref\":\"handed\",\"date\":\"2026-10-01\",\"due\":\"2026-10-30\",\"amount\":\"10\"}') returning kind")" "INSERT 0 1"
+check "123 other products are untouched by the lock" "$(ins $O1 $CC1 crm lead '{"name":"Lead in a closed month","date":"2026-01-01"}')" "lead"
+echo "----"; echo "passed $pass, failed $fail"; [ $fail -eq 0 ]
