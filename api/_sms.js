@@ -1,11 +1,11 @@
-// Item 646 · Text alerts (the Chair's ruling, 20 Dec 2026: "they can be notified by a text message to my phone number"). Once a day,
+// Item 648 adds Dash Ascend (HR dates) and Dash Publishing (launch tasks, licences). Item 646 · Text alerts (the Chair's ruling, 20 Dec 2026: "they can be notified by a text message to my phone number"). Once a day,
 // with the Dash Ascend run, each Dash Raptor and Dash Books company that has a number on Settings gets one short text: what needs it
 // today. Nothing is texted when nothing is waiting, and never more than once a day a product. Sent through Twilio; the account id, the
 // token and the sending number are read from Vercel (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM) and never returned or logged.
 import { env, rest } from './_ss.js';
 
 export const smsReady = () => Boolean(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && env('TWILIO_FROM') && env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
-export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'] };
+export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'], ascend: ['Dash Ascend', 'ascend.dashriteadvisory.com'], publishing: ['Dash Publishing', 'publishing.dashriteadvisory.com'] };   // Item 648: Ascend and Publishing join
 
 // A US number written any common way becomes +1XXXXXXXXXX; anything else is refused.
 export function e164(v) { const d = String(v || '').replace(/[^\d+]/g, ''); if (/^\+1\d{10}$/.test(d)) return d; const n = d.replace(/\D/g, ''); if (n.length === 10) return '+1' + n; if (n.length === 11 && n[0] === '1') return '+' + n; return null; }
@@ -42,6 +42,18 @@ export function digest(product, items, today, setting) {
     if (pay) parts.push(plural(pay, 'payroll') + ' to approve');
     if (changes) parts.push(plural(changes, 'pay change') + ' waiting for you');
     if (toClose) parts.push(lastMonthEnd.slice(0, 7) + ' to close');
+  } else if (product === 'ascend') {   // Item 648: the HR compliance calendar
+    const open = of('hrdate').filter(x => !yes(x.done) && x.due);
+    const late = open.filter(x => x.due < today).length, soon = open.filter(x => x.due >= today && x.due <= addDays(today, 7)).length;
+    if (late) parts.push(plural(late, 'HR date') + ' overdue');
+    if (soon) parts.push(plural(soon, 'HR date') + ' due within a week');
+  } else if (product === 'publishing') {   // Item 648: launch tasks and licences, as on Needs you
+    const tasks = of('task').filter(t => !yes(t.done) && t.due);
+    const late = tasks.filter(t => t.due < today).length, soon = tasks.filter(t => t.due >= today && t.due <= addDays(today, 7)).length;
+    const lic = of('right').filter(g => g.status === 'Licensed' && g.term_end && g.term_end <= addDays(today, 30)).length;
+    if (late) parts.push(plural(late, 'launch task') + ' overdue');
+    if (soon) parts.push(plural(soon, 'launch task') + ' due within a week');
+    if (lic) parts.push(plural(lic, 'licence') + ' ending within 30 days');
   }
   return parts;
 }
@@ -81,6 +93,19 @@ export async function run(now, deps = {}) {
     await R('dash_items?id=eq.' + s.id + '&version=eq.' + s.version, { method: 'PATCH', body: { data: Object.assign({}, d, { sms_last: today }), version: s.version + 1 }, headers: { Prefer: 'return=minimal' } });
     out.texted++;
   }
+  // Item 648: Dash Ascend companies and Dash Publishing houses keep their number in dash_sms.
+  const extra = await R('dash_sms?select=product,company,sms_to,sms_on,sms_last');
+  for (const s of extra || []) {
+    const to = e164(s.sms_to);
+    if (!to || s.sms_on === false || s.sms_last === today || !HOME[s.product]) { out.skipped++; continue; }
+    const items = s.product === 'ascend' ? await R('ascend_items?company_id=eq.' + s.company + '&select=kind,data') : await R('pub_items?house_id=eq.' + s.company + '&select=kind,data');
+    const parts = digest(s.product, items || [], today);
+    if (!parts.length) { out.quiet++; continue; }
+    const co = await R((s.product === 'ascend' ? 'ascend_companies' : 'pub_houses') + '?id=eq.' + s.company + '&select=name');
+    await S(to, message(s.product, (co && co[0] && co[0].name) || 'your company', parts));
+    await R('dash_sms?product=eq.' + s.product + '&company=eq.' + s.company, { method: 'PATCH', body: { sms_last: today }, headers: { Prefer: 'return=minimal' } });
+    out.texted++;
+  }
   return out;
 }
 
@@ -88,6 +113,16 @@ export async function run(now, deps = {}) {
 export async function test(user, company, product, deps = {}) {
   const R = deps.rest || rest, S = deps.send || send;
   if (!HOME[product]) return { code: 400, error: 'bad_product' };
+  if (product === 'ascend' || product === 'publishing') {   // Item 648: the Ascend admin or the house owner
+    const em = encodeURIComponent(String(user.email || '').toLowerCase());
+    const p = product === 'ascend' ? await R('ascend_people?company_id=eq.' + company + '&email=eq.' + em + '&active=eq.true&select=access') : await R('pub_people?house_id=eq.' + company + '&email=eq.' + em + '&active=eq.true&select=role');
+    if (!p || !p[0] || (product === 'ascend' ? p[0].access !== 'admin' : p[0].role !== 'owner')) return { code: 403, error: 'owner_or_admin_only' };
+    const n = await R('dash_sms?product=eq.' + product + '&company=eq.' + company + '&select=sms_to');
+    const to2 = e164(n && n[0] && n[0].sms_to);
+    if (!to2) return { code: 400, error: 'no_number' };
+    await S(to2, HOME[product][0] + ': a test text. Text alerts are on for this number. ' + HOME[product][1]);
+    return { code: 200, sent: true };
+  }
   const m = await R('dash_members?company=eq.' + company + '&email=eq.' + encodeURIComponent(String(user.email || '').toLowerCase()) + '&active=eq.true&select=role');
   if (!m || !m[0] || ['owner', 'admin'].indexOf(m[0].role) === -1) return { code: 403, error: 'owner_or_admin_only' };
   const s = await R('dash_items?company=eq.' + company + '&product=eq.' + product + '&kind=eq.setting&select=data');
