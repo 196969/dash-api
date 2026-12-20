@@ -52,11 +52,16 @@ export function message(product, company, parts) {
 
 // One text through Twilio.
 export async function send(to, body, fetchImpl = fetch) {
-  const sid = env('TWILIO_ACCOUNT_SID'), auth = Buffer.from(sid + ':' + env('TWILIO_AUTH_TOKEN')).toString('base64');
+  const sid = String(env('TWILIO_ACCOUNT_SID') || '').trim(), tok = String(env('TWILIO_AUTH_TOKEN') || '').trim();
+  const auth = Buffer.from(sid + ':' + tok).toString('base64');
   const r = await fetchImpl('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', {
     method: 'POST', headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: to, From: env('TWILIO_FROM'), Body: body }).toString() });
-  if (!r.ok) throw new Error('twilio ' + r.status);
+    body: new URLSearchParams({ To: to, From: String(env('TWILIO_FROM') || '').replace(/[^+0-9]/g, ''), Body: body }).toString() });
+  if (!r.ok) {   // Twilio's own code and words, never the keys
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    const why = 'twilio ' + r.status + (j.code ? ' ' + j.code : '') + (j.message ? ': ' + String(j.message).slice(0, 160) : '');
+    console.error('sms send refused', why); const err = new Error(why); err.twilio = why; throw err;
+  }
   return true;
 }
 

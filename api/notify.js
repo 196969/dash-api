@@ -35,7 +35,7 @@ export default async function handler(req, res) {
     const user = await currentUser(req); if (!user) return res.status(401).json({ ok: false, error: 'sign_in_needed' });
     if (!/^[0-9a-f-]{36}$/.test(String(b.company || ''))) return res.status(400).json({ ok: false, error: 'bad_request' });
     try { const r = await Sms.test(user, b.company, String(b.product || '')); return res.status(r.code).json(Object.assign({ ok: r.code === 200 }, r.error ? { error: r.error } : {})); }
-    catch (e) { return res.status(500).json({ ok: false, error: 'text_failed' }); }
+    catch (e) { console.error('sms test failed', e && e.message); return res.status(502).json({ ok: false, error: 'text_failed: ' + String((e && e.twilio) || (e && e.message) || 'no answer') }); }
   }
   if (String(b.channel || '') === 'ascend-invite') {   // Item 578 · the company admin emails a person their Dash Ascend invite
     if (!mailReady()) return res.status(503).json({ ok: false, error: 'not_configured', what: 'RESEND_API_KEY' });
