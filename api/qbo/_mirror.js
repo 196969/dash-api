@@ -43,7 +43,9 @@ export function qboClient(realm, access, fetchImpl, tids) {
     const j = await r.json().catch(() => null);
     if (!r.ok) {
       const f = (j && j.Fault && Array.isArray(j.Fault.Error) && j.Fault.Error[0]) || {};
-      throw new Error('QuickBooks refused (' + r.status + '): ' + ([f.Message, f.Detail].filter(Boolean).join(' | ') || 'no reason given'));
+      const g = (j && j.fault && Array.isArray(j.fault.error) && j.fault.error[0]) || {};   // Intuit's gateway answers in lower case
+      const why = [f.Message || g.message, f.Detail || g.detail, f.code || g.code].filter(Boolean).join(' | ').slice(0, 300);
+      throw new Error('QuickBooks refused (' + r.status + '): ' + (why || 'no reason given') + (r.status === 401 || r.status === 403 ? '. Connect QuickBooks again on the QuickBooks mirror screen, choosing DashRite Advisory LLC' : ''));
     }
     return j;
   };
