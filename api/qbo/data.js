@@ -2,7 +2,7 @@
 // token, read accounts / customers / invoices / purchases, and return them
 // with a fresh sealed blob (Intuit rotates refresh tokens). Nothing is written to QuickBooks.
 import { env, cors, seal, unseal, tokenRequest, API_BASE } from './_lib.js';
-import { runMirror } from './_mirror.js';
+import { runMirror, runTotals } from './_mirror.js';
 
 const QUERIES = {
   accounts: 'select * from Account maxresults 1000',
@@ -27,11 +27,11 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     // Item 617: { op: 'mirror', company } with the signed-in person's Dash token copies Dash Books into QuickBooks (one way).
-    if (body.op === 'mirror') {
+    if (body.op === 'mirror' || body.op === 'totals') {
       const h = String(req.headers.authorization || ''); const tok = h.startsWith('Bearer ') ? h.slice(7) : '';
       if (!tok) { res.status(401).json({ ok: false, error: 'Sign in to Dash Books first' }); return; }
-      const out = await runMirror({ company: body.company, userToken: tok });
-      out.tids && out.tids.forEach(x => console.log(JSON.stringify({ qbo: 'mirror ' + x.call, status: x.status, intuit_tid: x.intuit_tid })));
+      const out = body.op === 'totals' ? await runTotals({ company: body.company, userToken: tok, year: body.year }) : await runMirror({ company: body.company, userToken: tok });
+      out.tids && out.tids.forEach(x => console.log(JSON.stringify({ qbo: body.op + ' ' + x.call, status: x.status, intuit_tid: x.intuit_tid })));
       res.status(200).json(out); return;
     }
     const s = unseal(body.token);

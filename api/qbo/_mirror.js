@@ -5,7 +5,8 @@
 // moves money: invoices are created without sending, and a payment is recorded only where Books already holds it.
 import { env, seal, unseal, tokenRequest, API_BASE } from './_lib.js';
 
-const KINDS = ['supplier', 'invoice', 'payment', 'bill'];   // suppliers first, payments after their invoices
+// Item 661 (the Chair, 28 Dec 2026): receipts and journal entries are carried too, and an account is matched exactly or refused, never guessed.
+const KINDS = ['supplier', 'invoice', 'payment', 'bill', 'receipt', 'journal'];   // suppliers first, payments after their invoices
 export const MAX_PER_RUN = 25;
 
 export function money(v) {
@@ -60,6 +61,16 @@ async function findOrMakeVendor(qb, name) {
   if (hit[0]) return hit[0];
   return (await qb.call('POST', 'vendor', { DisplayName: name })).Vendor;
 }
+const low = v => String(v == null ? '' : v).trim().toLowerCase();
+// The Dash Books account in QuickBooks: by number first, then by exact name. No match is a refusal that names the account.
+export async function accountOf(qb, acct, cache, what) {
+  if (!acct || !(acct.code || acct.name)) throw new Error('No ' + what + ' is chosen in Dash Books; choose one there and it goes through');
+  if (!cache.accounts) cache.accounts = await qb.query('select * from Account maxresults 1000');
+  const code = String(acct.code || '').trim();
+  const hit = (code && cache.accounts.find(x => String(x.AcctNum || '').trim() === code)) || cache.accounts.find(x => acct.name && low(x.Name) === low(acct.name));
+  if (!hit) throw new Error('QuickBooks has no account ' + [code, acct.name].filter(Boolean).join(' ') + '; add it there with the same number, then mirror again');
+  return hit;
+}
 async function serviceItem(qb, cache) {
   if (cache.item) return cache.item;
   const named = await qb.query(`select * from Item where Name = 'Services'`);
@@ -67,19 +78,36 @@ async function serviceItem(qb, cache) {
   if (!any) throw new Error('QuickBooks has no Service item to put on an invoice line; add one named "Services"');
   return (cache.item = any);
 }
-async function expenseAccount(qb, name, cache) {
-  if (name) {
-    const hit = await qb.query(`select * from Account where Name = '${q(name)}'`);
-    if (hit[0]) return hit[0];
+// An invoice with an income account set in Dash Books posts to that same account: QuickBooks reaches an income account through an item.
+async function incomeItem(qb, acct, cache) {
+  const a = await accountOf(qb, acct, cache, 'income account'); cache.items = cache.items || {};
+  if (cache.items[a.Id]) return cache.items[a.Id];
+  const all = await qb.query('select * from Item maxresults 1000');
+  let it = all.find(x => x.Type === 'Service' && x.IncomeAccountRef && String(x.IncomeAccountRef.value) === String(a.Id));
+  if (!it) {
+    const nm = String(a.Name).replace(/[:\t\n]/g, ' ').slice(0, 90);
+    it = (await qb.call('POST', 'item', { Name: all.some(x => low(x.Name) === low(nm)) ? nm + ' (Dash)' : nm, Type: 'Service', IncomeAccountRef: { value: a.Id } })).Item;
   }
-  if (!cache.expense) cache.expense = (await qb.query(`select * from Account where AccountType = 'Expense' maxresults 1`))[0];
-  if (!cache.expense) throw new Error('QuickBooks has no expense account for the bill');
-  return cache.expense;
+  return (cache.items[a.Id] = it);
+}
+// One balanced journal entry, found by its number first so a second run never makes a second one
+async function putEntry(qb, rec, no, date, lines, note) {
+  const amt = lines.reduce((t, l) => t + (l.debit ? Math.round(l.amount * 100) : -Math.round(l.amount * 100)), 0);
+  if (amt) throw new Error('Entry ' + no + ' does not balance yet: out by $' + Math.abs(amt / 100).toFixed(2));
+  const body = { DocNumber: no, TxnDate: day(date), PrivateNote: note,
+    Line: lines.map(l => ({ Amount: l.amount, DetailType: 'JournalEntryLineDetail', Description: String(l.memo || '').slice(0, 4000) || undefined,
+      JournalEntryLineDetail: { PostingType: l.debit ? 'Debit' : 'Credit', AccountRef: { value: l.account.Id } } })) };
+  const old = rec.qbo_id ? (await qb.call('GET', 'journalentry/' + rec.qbo_id)).JournalEntry : (await qb.query(`select * from JournalEntry where DocNumber = '${q(no)}'`))[0];
+  const same = old && /Mirrored from Dash Books/.test(String(old.PrivateNote || ''));
+  if (old && !rec.qbo_id && !same) throw new Error('QuickBooks already has a journal entry numbered ' + no + ' that did not come from Dash Books; renumber one of them');
+  const je = (await qb.call('POST', 'journalentry', old ? Object.assign({ Id: old.Id, SyncToken: old.SyncToken }, body) : body)).JournalEntry;
+  return { qbo_id: je.Id, sync_token: je.SyncToken, note: '' };
 }
 
 // One queue record -> QuickBooks. Returns { qbo_id, sync_token, note }.
 export async function mirrorOne(qb, rec, ctx, cache) {
   const d = rec.copy || {};
+  if (rec.baseline) throw new Error('Entered in QuickBooks by hand before the link of 28 December 2026: make this change there by hand too');
   if (rec.kind === 'supplier') {
     const name = String(d.name || '').trim(); if (!name) throw new Error('The supplier has no name');
     if (rec.qbo_id) { const v = (await qb.call('POST', 'vendor', { Id: rec.qbo_id, SyncToken: rec.sync_token || '0', sparse: true, DisplayName: name })).Vendor; return { qbo_id: v.Id, sync_token: v.SyncToken }; }
@@ -88,7 +116,7 @@ export async function mirrorOne(qb, rec, ctx, cache) {
   if (rec.kind === 'invoice') {
     const name = String(d.customer || '').trim(); const amt = money(d.amount);
     if (!name) throw new Error('The invoice has no customer'); if (amt == null) throw new Error('The invoice has no amount');
-    const cust = await findOrMakeCustomer(qb, name); const item = await serviceItem(qb, cache);
+    const item = d.income ? await incomeItem(qb, ctx.income, cache) : await serviceItem(qb, cache); const cust = await findOrMakeCustomer(qb, name);
     const body = {
       CustomerRef: { value: cust.Id }, DocNumber: String(d.no || '').slice(0, 21) || undefined, TxnDate: day(d.date), DueDate: day(d.due),
       Line: [{ Amount: amt, DetailType: 'SalesItemLineDetail', Description: String(d.description || d.memo || ('Dash Books invoice ' + (d.no || ''))).slice(0, 4000),
@@ -101,12 +129,12 @@ export async function mirrorOne(qb, rec, ctx, cache) {
       const same = d.no ? await qb.query(`select * from Invoice where DocNumber = '${q(String(d.no).slice(0, 21))}'`) : [];
       inv = same[0] || (await qb.call('POST', 'invoice', body)).Invoice;
     }
-    let note = '';
+    let note = d.income ? '' : 'no income account is set in Dash Books: posted to the Services item';
     // Marked Paid in Books with no payment record: the mirror records the remaining balance as received, once.
     if (d.status === 'Paid' && !ctx.hasPayment && Number(inv.Balance) > 0) {
       await qb.call('POST', 'payment', { CustomerRef: { value: cust.Id }, TotalAmt: Number(inv.Balance), TxnDate: day(d.paid) || day(d.date),
         Line: [{ Amount: Number(inv.Balance), LinkedTxn: [{ TxnId: inv.Id, TxnType: 'Invoice' }] }], PrivateNote: 'Dash Books: invoice marked Paid' });
-      inv = (await qb.call('GET', 'invoice/' + inv.Id)).Invoice; note = 'balance recorded as paid';
+      inv = (await qb.call('GET', 'invoice/' + inv.Id)).Invoice; note = (note ? note + '; ' : '') + 'balance recorded as paid';
     }
     if (d.status === 'Void') note = (note ? note + '; ' : '') + 'void in Books: void it in QuickBooks by hand (the mirror never voids)';
     return { qbo_id: inv.Id, sync_token: inv.SyncToken, note };
@@ -126,7 +154,7 @@ export async function mirrorOne(qb, rec, ctx, cache) {
   if (rec.kind === 'bill') {
     const sup = String((ctx.supplier && ctx.supplier.name) || d.vendor || '').trim(); const amt = money(d.amount);
     if (!sup) throw new Error('The bill names no supplier'); if (amt == null) throw new Error('The bill has no amount');
-    const v = await findOrMakeVendor(qb, sup); const acct = await expenseAccount(qb, ctx.account && ctx.account.name, cache);
+    const acct = await accountOf(qb, ctx.account, cache, 'expense account'); const v = await findOrMakeVendor(qb, sup);
     const body = { VendorRef: { value: v.Id }, DocNumber: String(d.ref || '').slice(0, 21) || undefined, TxnDate: day(d.date), DueDate: day(d.due),
       Line: [{ Amount: amt, DetailType: 'AccountBasedExpenseLineDetail', Description: (d.market ? 'Market: ' + d.market + '. ' : '') + 'Dash Books bill ' + (d.ref || ''),
                AccountBasedExpenseLineDetail: { AccountRef: { value: acct.Id } } }],
@@ -135,33 +163,73 @@ export async function mirrorOne(qb, rec, ctx, cache) {
                          : (await qb.call('POST', 'bill', body)).Bill;
     return { qbo_id: b.Id, sync_token: b.SyncToken, note: d.status === 'Paid' ? 'paid in Books: record the bill payment in QuickBooks (the mirror never pays)' : '' };
   }
+  if (rec.kind === 'receipt') {
+    const amt = money(d.amount); if (!amt) throw new Error('The receipt has no amount');
+    if (!d.paidfrom) throw new Error('Choose what paid for it (Paid from) on the receipt, and it goes through');
+    const cat = await accountOf(qb, ctx.category, cache, 'category'), from = await accountOf(qb, ctx.paidfrom, cache, 'Paid from account');
+    const memo = String(d.vendor || 'Receipt') + (amt < 0 ? ' (refund)' : '');
+    return putEntry(qb, rec, 'R-' + String(rec.item || '').replace(/-/g, '').slice(-18), d.date,
+      [{ account: cat, amount: Math.abs(amt), debit: amt > 0, memo }, { account: from, amount: Math.abs(amt), debit: amt < 0, memo }], 'Mirrored from Dash Books: receipt, ' + memo);
+  }
+  if (rec.kind === 'journal') {
+    const no = String(d.entry || '').trim(); if (!no) throw new Error('The journal line has no entry number');
+    cache.entries = cache.entries || {}; if (cache.entries[no]) return cache.entries[no];
+    const own = ctx.entry || []; const lines = [];
+    for (const l of own) { const db = money(l.debit) || 0, cr = money(l.credit) || 0; if (!db && !cr) continue; lines.push({ account: await accountOf(qb, l.__account, cache, 'account on a line of entry ' + no), amount: db || cr, debit: !!db, memo: l.memo }); }
+    if (lines.length < 2) throw new Error('Entry ' + no + ' has one line only so far');
+    return (cache.entries[no] = await putEntry(qb, rec, no.slice(0, 21), (own[0] || d).date, lines, 'Mirrored from Dash Books: journal entry ' + no));
+  }
   throw new Error('Not a kind the mirror carries: ' + rec.kind);
 }
 
-// The whole run for one firm. deps lets the tests replace fetch and the clock.
-export async function runMirror({ company, userToken, fetchImpl = fetch }) {
-  const tids = []; const db = userRest(userToken, fetchImpl);
+// Opens the firm's own sealed QuickBooks connection with that person's sign-in. Returns { qb, db } or { stop } with the reason.
+async function openFirm({ company, userToken, fetchImpl, tids }) {
+  const db = userRest(userToken, fetchImpl);
   if (!/^[0-9a-f-]{36}$/.test(String(company || ''))) throw new Error('Name the firm');
   // Item 636 (the Chair, 19 Dec 2026): a company marked No QuickBooks (Dash Publishing LLC) is never mirrored. Asked before anything is read.
   let allowed = true; try { allowed = await db('rpc/dash_qbo_allowed', { method: 'POST', body: { c: company } }); } catch (e) { if (!/dash_qbo_allowed|PGRST202|404/.test(String(e.message))) throw e; }
-  if (allowed === false) return { ok: false, error: 'No QuickBooks for this company: its Dash Books is its only books.', noqbo: true, tids };
+  if (allowed === false) return { stop: { ok: false, error: 'No QuickBooks for this company: its Dash Books is its only books.', noqbo: true, tids } };
   const conn = (await db(`dash_items?select=id,data&company=eq.${company}&product=eq.books&kind=eq.qboconn&limit=1`))[0];
-  if (!conn || !conn.data || !conn.data.blob) return { ok: false, error: 'QuickBooks is not connected for the mirror yet', connect: true, tids };
+  if (!conn || !conn.data || !conn.data.blob) return { stop: { ok: false, error: 'QuickBooks is not connected for the mirror yet', connect: true, tids } };
   const s = unseal(conn.data.blob);
   const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: s.r });
   const newBlob = seal({ r: t.refresh_token || s.r, realm: s.realm, at: Date.now() });
   await db('rpc/books_qbo_conn_put', { method: 'POST', body: { c: company, blob: newBlob, realm: s.realm } });   // saved first: Intuit has rotated it
-  const qb = qboClient(s.realm, t.access_token, fetchImpl, tids);
+  return { db, qb: qboClient(s.realm, t.access_token, fetchImpl, tids) };
+}
+
+// Item 661 · what QuickBooks itself shows for one calendar year, accrual, read only: Dash Brain and Dash Books set it beside the Dash figures.
+export async function runTotals({ company, userToken, year, fetchImpl = fetch }) {
+  const tids = []; const y = /^20\d\d$/.test(String(year || '')) ? String(year) : String(new Date().getFullYear());
+  const o = await openFirm({ company, userToken, fetchImpl, tids }); if (o.stop) return o.stop;
+  const rep = await o.qb.call('GET', `reports/ProfitAndLoss?start_date=${y}-01-01&end_date=${y}-12-31&accounting_method=Accrual`);
+  const out = { income: 0, expenses: 0, net: 0 };
+  const walk = rows => (rows || []).forEach(row => { if (row.Rows) walk(row.Rows.Row); if (row.Summary && row.group) { const c = row.Summary.ColData || [], v = money((c[c.length - 1] || {}).value) || 0;
+    if (row.group === 'Income' || row.group === 'OtherIncome') out.income += v; if (['Expenses', 'OtherExpenses', 'COGS'].includes(row.group)) out.expenses += v; if (row.group === 'NetIncome') out.net = v; } });
+  walk(rep && rep.Rows && rep.Rows.Row); out.income = money(out.income); out.expenses = money(out.expenses);
+  return { ok: true, environment: env('QBO_ENV', 'sandbox'), year: y, at: new Date().toISOString(), ...out, tids };
+}
+
+// The whole run for one firm. deps lets the tests replace fetch and the clock.
+export async function runMirror({ company, userToken, fetchImpl = fetch }) {
+  const tids = []; const o = await openFirm({ company, userToken, fetchImpl, tids }); if (o.stop) return o.stop;
+  const { db, qb } = o;
   const queue = await db(`dash_items?select=id,data&company=eq.${company}&product=eq.books&kind=eq.qbomirror&data->>status=in.(Waiting,Refused)&order=created_at.asc&limit=200`);
   const recs = queue.map(r => r.data).filter(r => KINDS.includes(r.kind)).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)).slice(0, MAX_PER_RUN);
-  const ids = new Set(); recs.forEach(r => { const c = r.copy || {}; ['invoice', 'supplier', 'expense'].forEach(k => { if (/^[0-9a-f-]{36}$/.test(String(c[k] || ''))) ids.add(c[k]); }); });
+  const ids = new Set(); recs.forEach(r => { const c = r.copy || {}; ['invoice', 'supplier', 'expense', 'income', 'category', 'paidfrom'].forEach(k => { if (/^[0-9a-f-]{36}$/.test(String(c[k] || ''))) ids.add(c[k]); }); });
   const refs = {};
   if (ids.size) (await db(`dash_items?select=id,kind,data&company=eq.${company}&id=in.(${[...ids].join(',')})`)).forEach(r => { refs[r.id] = r.data || {}; });
+  // a journal entry goes over whole: every line of it, with its account, whichever line was queued
+  const entries = {}; const nos = [...new Set(recs.filter(r => r.kind === 'journal' && !r.baseline).map(r => String((r.copy || {}).entry || '').trim()).filter(Boolean))];
+  for (const no of nos) entries[no] = (await db(`dash_items?select=id,data&company=eq.${company}&product=eq.books&kind=eq.journal&data->>entry=eq.${encodeURIComponent(no)}&limit=500`)).map(r => r.data || {});
+  const accIds = [...new Set(Object.values(entries).flat().map(l => l.account).filter(x => /^[0-9a-f-]{36}$/.test(String(x || '')) && !refs[x]))];
+  if (accIds.length) (await db(`dash_items?select=id,kind,data&company=eq.${company}&id=in.(${accIds.join(',')})`)).forEach(r => { refs[r.id] = r.data || {}; });
+  Object.values(entries).flat().forEach(l => { l.__account = refs[l.account]; });
   const paidBy = new Set(queue.map(r => r.data).filter(r => r.kind === 'payment').map(r => (r.copy || {}).invoice));
   const cache = {}; const done = [];
   for (const rec of recs) {
     const c = rec.copy || {};
-    const ctx = { invoice: refs[c.invoice], supplier: refs[c.supplier], account: refs[c.expense], hasPayment: paidBy.has(rec.item) };
+    const ctx = { invoice: refs[c.invoice], supplier: refs[c.supplier], account: refs[c.expense], income: refs[c.income], category: refs[c.category], paidfrom: refs[c.paidfrom], entry: entries[String(c.entry || '').trim()], hasPayment: paidBy.has(rec.item) };
     try {
       const r = await mirrorOne(qb, rec, ctx, cache);
       await db('rpc/books_qbo_done', { method: 'POST', body: { c: company, item: rec.item, qbo_id: String(r.qbo_id), sync_token: String(r.sync_token == null ? '' : r.sync_token), err: null } });

@@ -55,7 +55,7 @@ W.add(2, 'invoice', { no: 'INV-1001', customer: "O'Brien & Sons", date: '2026-12
 W.add(3, 'payment', { invoice: id(2), date: '2026-12-20', amount: '2000', method: 'ACH' });
 W.add(4, 'bill', { supplier: id(1), ref: 'NB-77', date: '2026-12-10', due: '2026-12-24', amount: '49', expense: id(9), market: 'Illinois', status: 'To pay' });
 W.items.push({ id: id(9), kind: 'account', data: { name: 'Software' } });
-W.add(5, 'bill', { supplier: id(1), ref: 'NB-78', date: '2026-12-11', due: '2026-12-25', amount: '0', status: 'To pay' });
+W.add(5, 'bill', { supplier: id(1), ref: 'NB-78', date: '2026-12-11', due: '2026-12-25', amount: '0', expense: id(9), status: 'To pay' });
 W.add(6, 'invoice', { no: 'INV-1002', customer: 'Acme Drill', date: '2026-12-15', amount: '1200', status: 'Paid' });
 
 let out = await runMirror({ company: C, userToken: 'user-token', fetchImpl: W.fetchImpl });
