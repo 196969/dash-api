@@ -1,4 +1,4 @@
-// Item 560 (Founders 72 ruling, 12 Dec 2026: no paid plan) · the three billing endpoints as one function, so the free plan's twelve
+// Item 560 (council ruling, 12 Dec 2026: no paid plan) · the three billing endpoints as one function, so the free plan's twelve
 // functions leave room for the webhook receiver and the Teams and Slack channel. The addresses are unchanged: vercel.json rewrites
 // /api/billing/checkout, /api/billing/portal and /api/billing/webhook to /api/billing?op=...
 import checkout from './_billing/checkout.js';

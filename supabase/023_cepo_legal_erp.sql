@@ -1,6 +1,6 @@
 -- Item 599 · the Chief Executive People Officer and Dash Legal as the governing authority, built across the whole Dash ERP
 -- (13 Dec 2026, the Chair's approval of 10:02 pm MT). Runs after 022_links_capture_sync_ascend.sql. Re-runnable.
--- Founders 72 applied as principles: nothing is sent, posted, filed or paid by any of this; every automatic record is a draft the
+-- Council applied as principles: nothing is sent, posted, filed or paid by any of this; every automatic record is a draft the
 -- owner reviews, carries where it came from, is written to the link log, and each link can be switched off by the owner or an admin.
 -- Dash keeps the record and the dates; licensed counsel advises and the owner acts. Nothing here is legal advice.
 --   1  the new record kinds in Dash Legal (people and employment, states and compliance), Growth, Books, Learning and Development,

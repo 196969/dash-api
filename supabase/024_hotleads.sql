@@ -1,5 +1,5 @@
 -- Item 613 · HOT Leads on Dash Core (15 Dec 2026, the Chair's order of 06:38 MT). Runs after 023_cepo_legal_erp.sql. Re-runnable.
--- Founders 72 applied as principles: nothing here sends, posts or pays. The HOT Leads pages stay public and keep no prospect data
+-- Council applied as principles: nothing here sends, posts or pays. The HOT Leads pages stay public and keep no prospect data
 -- server-side beyond what a signed-in member of the firm writes; every record sits under Dash Core's row-level security.
 --   1  two Dash Growth kinds: hlrow (one per HOT Leads company row: its stage, shared by every device and person) and hltouch
 --      (one per touch sent: the week, the channel, a hash of the address, an open token and the opens counted against it)

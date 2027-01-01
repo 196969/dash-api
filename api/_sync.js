@@ -7,7 +7,7 @@
 // What is read: for Microsoft 365, mail headers only (Mail.ReadBasic: sender, recipients, subject, date, message id; never the body) and
 // calendar events (Calendars.Read); for Google, calendar events only (calendar.events.readonly). Gmail is logged through the BCC address,
 // because reading Gmail needs Google's restricted-scope security assessment. Nothing is sent, changed or deleted in any mailbox.
-// Founders 72 (applied): containment (read-only scopes, one person's own account, the person connects it themselves), privacy (no bodies,
+// Council (applied): containment (read-only scopes, one person's own account, the person connects it themselves), privacy (no bodies,
 // tokens never reach a browser), cash is the scoreboard (free plan, no new service).
 import crypto from 'node:crypto';
 import { env, currentUser, rest, safeReturn } from './_ss.js';

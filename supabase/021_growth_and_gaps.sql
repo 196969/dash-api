@@ -1,4 +1,4 @@
--- Item 596 · Dash Growth, the eighth Dash family product, and the gap records the Founders 72 review asked for (13 Dec 2026, the
+-- Item 596 · Dash Growth, the eighth Dash family product, and the gap records the council review asked for (13 Dec 2026, the
 -- Chair's ruling of 8:01 PM). Runs after 020_ascend_v6.sql, in the Supabase SQL editor. Re-runnable.
 -- 1. Dash Growth joins Dash Core: the product lists accept 'growth', a new company's owner may start a 14-day trial of it, and the
 --    sign-up gate lets its owners and invited members in, exactly as for the other products.

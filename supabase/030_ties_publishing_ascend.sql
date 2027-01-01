@@ -1,5 +1,5 @@
 -- 030 · Items 635-636 · Dash Ascend and Dash Publishing tied into Dash CRM and Dash Books (19 Dec 2026, the Chair's approval of the
--- 19 Dec gap list: "do all you recommended"). Runs after 029. Re-runnable. Founders 72 applied as principles: nothing is sent,
+-- 19 Dec gap list: "do all you recommended"). Runs after 029. Re-runnable. Council applied as principles: nothing is sent,
 -- filed or paid by any of this; every linked record carries where it came from, is written to the link log, and each link can be
 -- switched off by the owner.
 --   1  Dash Publishing LLC as its own company in Dash Core, holding its own Dash Books. Its money never posts into DashRite

@@ -1,5 +1,5 @@
 -- Item 598 · the Dash family joined up (13 Dec 2026, the Chair's ruling of 8:49 PM). Runs after 021_growth_and_gaps.sql and
--- 020_ascend_v6.sql. Re-runnable. Founders 72 applied as principles: nothing is sent, posted, filed or paid by any of this; every
+-- 020_ascend_v6.sql. Re-runnable. Council applied as principles: nothing is sent, posted, filed or paid by any of this; every
 -- automatic record is a draft the owner reviews, carries where it came from, is written to the link log, and each link can be
 -- switched off by the owner or an admin.
 --   1  the gap records in seven apps (kind rules)

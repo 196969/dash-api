@@ -1,4 +1,4 @@
-// Item 560 · Teams and Slack, as channels Dash drafts into (Founders 72 ruling, 12 Dec 2026). A message is posted only when the Chair
+// Item 560 · Teams and Slack, as channels Dash drafts into (council ruling, 12 Dec 2026). A message is posted only when the Chair
 // presses Send in Dash; nothing posts on its own, and nothing here reads a channel.
 //   GET  /api/notify   which channels are set: { teams: bool, slack: bool }
 //   POST /api/notify   { channel: "teams" | "slack", text }  ->  posted to the incoming-webhook address the Chair set in Vercel:

@@ -1,4 +1,4 @@
--- Item 578 · Dash Ascend, the Founders 72 review (13 Dec 2026). Runs after 007_ascend_v3.sql, in the Supabase SQL editor. Re-runnable.
+-- Item 578 · Dash Ascend, the council review (13 Dec 2026). Runs after 007_ascend_v3.sql, in the Supabase SQL editor. Re-runnable.
 -- 1. Private feedback: anyone in the company gives feedback to a colleague or asks a colleague for it. Feedback is read by the
 --    person it is about, their managers, the admin and its writer; never by the rest of the company.
 -- 2. Company settings checked by the guard: the review cycle the admin opens (name and due date) and the email switch.

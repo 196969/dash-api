@@ -1,4 +1,4 @@
-// Item 560 · the webhook receiver (Founders 72 ruling, 12 Dec 2026: built on the free plan). Inbound only; nothing is sent from here.
+// Item 560 · the webhook receiver (council ruling, 12 Dec 2026: built on the free plan). Inbound only; nothing is sent from here.
 //   POST /api/hooks?source=qbo  QuickBooks Online event notifications. The intuit-signature header is checked on the raw body with
 //                               QBO_WEBHOOK_VERIFIER (HMAC-SHA256, base64) before anything is read. A bad or missing signature is refused.
 //   GET  /api/hooks             the events received, for Dash (allowed sites only). With Supabase set they are kept in the table
