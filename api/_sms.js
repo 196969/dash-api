@@ -5,7 +5,7 @@
 import { env, rest } from './_ss.js';
 
 export const smsReady = () => Boolean(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && env('TWILIO_FROM') && env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
-export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'], ascend: ['Dash Ascend', 'ascend.dashriteadvisory.com'], publishing: ['Dash Publishing', 'publishing.dashriteadvisory.com'] };   // Item 648: Ascend and Publishing join
+export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'], ascend: ['Dash Ascend', 'ascend.dashriteadvisory.com'], publishing: ['Dash Publishing', 'publishing.dashriteadvisory.com'], learn: ['Dash Learning and Development', 'learn.dashriteadvisory.com'], mentor: ['Dash Mentorship', 'mentorship.dashriteadvisory.com'] };   // Item 648: Ascend and Publishing join
 
 // A US number written any common way becomes +1XXXXXXXXXX; anything else is refused.
 export function e164(v) { const d = String(v || '').replace(/[^\d+]/g, ''); if (/^\+1\d{10}$/.test(d)) return d; const n = d.replace(/\D/g, ''); if (n.length === 10) return '+1' + n; if (n.length === 11 && n[0] === '1') return '+' + n; return null; }
@@ -54,6 +54,21 @@ export function digest(product, items, today, setting) {
     if (late) parts.push(plural(late, 'launch task') + ' overdue');
     if (soon) parts.push(plural(soon, 'launch task') + ' due within a week');
     if (lic) parts.push(plural(lic, 'licence') + ' ending within 30 days');
+  } else if (product === 'learn') {   // Item 664: counts only, never a name
+    const done = of('completion'), finished = a => done.some(c => c.course === a.course && String(c.email || '').toLowerCase() === String(a.email || '').toLowerCase());
+    const req = of('required').filter(r => !r.done && r.due && r.due < today).length, late = of('assignment').filter(a => a.due && a.due < today && !finished(a)).length;
+    const asks = of('trequest').filter(r => (r.status || 'Asked') === 'Asked').length, lic = of('xcert').filter(x => x.expires && x.expires >= today && x.expires <= addDays(today, 30)).length;
+    if (req) parts.push(plural(req, 'required course') + ' overdue');
+    if (late) parts.push(plural(late, 'assigned course') + ' overdue');
+    if (lic) parts.push(plural(lic, 'license') + ' expiring within 30 days');
+    if (asks) parts.push(plural(asks, 'training request') + ' to answer');
+  } else if (product === 'mentor') {   // Item 664: counts only, never a name, a note or a concern's words
+    const wait = of('pairing').filter(p => p.status === 'Proposed').length, conc = of('concern').filter(c => (c.status || 'Open') === 'Open').length;
+    const cand = of('candidate').filter(c => c.nextDate && c.nextDate <= today && !['Seated', 'Not now'].includes(c.stage)).length, ends = of('mmember').filter(m => m.status === 'Active' && !m.renewed && m.end && m.end >= today && m.end <= addDays(today, 30)).length;
+    if (wait) parts.push(plural(wait, 'match', 'matches') + ' waiting for you');
+    if (conc) parts.push(plural(conc, 'concern') + ' open');
+    if (cand) parts.push(plural(cand, 'candidate follow-up') + ' due');
+    if (ends) parts.push(plural(ends, 'term') + ' ending within 30 days');
   }
   return parts;
 }
@@ -81,7 +96,7 @@ export async function send(to, body, fetchImpl = fetch) {
 export async function run(now, deps = {}) {
   const R = deps.rest || rest, S = deps.send || send, today = nyDay(now);
   const out = { texted: 0, quiet: 0, skipped: 0 };
-  const settings = await R('dash_items?kind=eq.setting&product=in.(crm,books)&select=id,company,product,data,version');
+  const settings = await R('dash_items?kind=eq.setting&product=in.(crm,books,learn,mentor)&select=id,company,product,data,version');
   for (const s of settings || []) {
     const d = s.data || {}, to = e164(d.sms_to);
     if (!to || d.sms_on === false || d.sms_last === today) { out.skipped++; continue; }

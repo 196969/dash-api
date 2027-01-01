@@ -1,0 +1,13 @@
+// Item 664 · Dash Learning and Development and Dash Mentorship: the daily counts, no names in a text, both addresses allowed. node test/test_664.mjs
+const M = await import('../api/_sms.js'), S = await import('../api/_ss.js');
+let pass = 0, fail = 0; const check = (n, ok, got) => { ok ? pass++ : fail++; console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : '  (got: ' + JSON.stringify(got) + ')')); };
+const T = '2027-01-05', eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), i = (kind, data) => ({ kind, data });
+const learn = [i('required', { who: 'Mia Lane', course: 'c', due: '2027-01-01' }), i('required', { course: 'c', due: '2027-01-01', done: '2027-01-01' }), i('assignment', { email: 'Mia@x.test', course: 'a', due: '2027-01-02' }), i('assignment', { email: 'ada@x.test', course: 'a', due: '2027-01-02' }), i('completion', { email: 'ADA@x.test', course: 'a' }), i('xcert', { expires: '2027-01-20' }), i('xcert', { expires: '2027-04-20' }), i('trequest', { what: 'X' }), i('trequest', { status: 'Done' })];
+let d = M.digest('learn', learn, T); check('1 learning: one required and one assigned course overdue, one license, one request', eq(d, ['1 required course overdue', '1 assigned course overdue', '1 license expiring within 30 days', '1 training request to answer']), d);
+const mentor = [i('pairing', { status: 'Proposed' }), i('pairing', { status: 'Active' }), i('concern', { what: 'Private words' }), i('concern', { status: 'Closed' }), i('candidate', { nextDate: '2027-01-05', stage: 'Talking' }), i('candidate', { nextDate: '2027-01-01', stage: 'Seated' }), i('mmember', { name: 'Bea', status: 'Active', end: '2027-01-30' }), i('mmember', { status: 'Active', end: '2027-01-30', renewed: 'Yes' })];
+d = M.digest('mentor', mentor, T); check('2 mentorship: one match, one concern, one follow-up, one term', eq(d, ['1 match waiting for you', '1 concern open', '1 candidate follow-up due', '1 term ending within 30 days']), d);
+check('3 no name and no private word is ever texted', !/Mia|Bea|Private/.test(M.message('mentor', 'Dash Mentorship', d) + M.digest('learn', learn, T).join()));
+check('4 nothing waiting, nothing said', !M.digest('learn', [], T).length && !M.digest('mentor', [], T).length);
+check('5 each text names its own address', /learn\.dashriteadvisory\.com$/.test(M.message('learn', 'X', ['a'])) && /mentorship\.dashriteadvisory\.com$/.test(M.message('mentor', 'X', ['a'])));
+const o = S.origins(); check('6 the server answers learn., mentorship. and the older mentor. address', ['learn', 'mentorship', 'mentor'].every(x => o.includes('https://' + x + '.dashriteadvisory.com')), o);
+console.log('passed ' + pass + ', failed ' + fail); process.exit(fail ? 1 : 0);
