@@ -5,7 +5,7 @@
 import { env, rest } from './_ss.js';
 
 export const smsReady = () => Boolean(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && env('TWILIO_FROM') && env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
-export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'], ascend: ['Dash Ascend', 'ascend.dashriteadvisory.com'], publishing: ['Dash Publishing', 'publishing.dashriteadvisory.com'], learn: ['Dash Learning and Development', 'learn.dashriteadvisory.com'], mentor: ['Dash Mentorship', 'mentorship.dashriteadvisory.com'] };   // Item 648: Ascend and Publishing join
+export const HOME = { crm: ['Dash Raptor', 'raptor.dashriteadvisory.com'], books: ['Dash Books', 'books.dashriteadvisory.com'], ascend: ['Dash Ascend', 'ascend.dashriteadvisory.com'], publishing: ['Dash Publishing', 'publishing.dashriteadvisory.com'], learn: ['Dash Learning and Development', 'learn.dashriteadvisory.com'], mentor: ['Dash Mentorship', 'mentorship.dashriteadvisory.com'], growth: ['Dash Growth', 'growth.dashriteadvisory.com'], legal: ['Dash Legal', 'legal.dashriteadvisory.com'] };   // Item 648: Ascend and Publishing join
 
 // A US number written any common way becomes +1XXXXXXXXXX; anything else is refused.
 export function e164(v) { const d = String(v || '').replace(/[^\d+]/g, ''); if (/^\+1\d{10}$/.test(d)) return d; const n = d.replace(/\D/g, ''); if (n.length === 10) return '+1' + n; if (n.length === 11 && n[0] === '1') return '+' + n; return null; }
@@ -69,6 +69,23 @@ export function digest(product, items, today, setting) {
     if (conc) parts.push(plural(conc, 'concern') + ' open');
     if (cand) parts.push(plural(cand, 'candidate follow-up') + ' due');
     if (ends) parts.push(plural(ends, 'term') + ' ending within 30 days');
+  } else if (product === 'growth') {   // Item 665: counts only, never a name
+    const stop = new Set(of('dnc').map(d => String(d.email || '').toLowerCase()).filter(Boolean));
+    const due = of('prospect').filter(p => p.seqstate === 'Running' && p.nexttouch && p.nexttouch <= today && p.consent !== 'No' && !stop.has(String(p.email || '').toLowerCase())).length;
+    const ev = of('event').filter(e => !yes(e.done) && e.followup && e.followup <= today).length, q = of('question').filter(x => (x.status || 'Open') === 'Open').length;
+    if (due) parts.push(plural(due, 'touch', 'touches') + ' due');
+    if (ev) parts.push(plural(ev, 'event follow-up') + ' due');
+    if (q) parts.push(plural(q, 'buyer question') + ' to answer');
+  } else if (product === 'legal') {   // Item 665: counts only, never a party, a dispute or a person
+    const in14 = addDays(today, 14), notice = c => c.end ? addDays(c.end, -(Number(c.notice) || 0)) : '';
+    const no = of('contract').filter(c => c.status !== 'Ended' && notice(c) && notice(c) >= today && notice(c) <= addDays(today, 30)).length;
+    const late = of('obligation').concat(of('compliance')).filter(x => !yes(x.done) && x.due && x.due < today).length, soon = of('compliance').filter(x => !yes(x.done) && x.due && x.due >= today && x.due <= in14).length;
+    const ap = of('approval').filter(x => x.decision === 'Waiting').length, mt = of('matter').filter(x => (x.status || 'Open') === 'Open' && x.next && x.next <= addDays(today, 7)).length;
+    if (no) parts.push(plural(no, 'contract') + ' with a notice date within 30 days');
+    if (late) parts.push(plural(late, 'obligation or filing', 'obligations or filings') + ' overdue');
+    if (soon) parts.push(plural(soon, 'filing') + ' due within two weeks');
+    if (ap) parts.push(plural(ap, 'approval') + ' waiting');
+    if (mt) parts.push(plural(mt, 'dispute date') + ' within a week');
   }
   return parts;
 }
@@ -96,7 +113,7 @@ export async function send(to, body, fetchImpl = fetch) {
 export async function run(now, deps = {}) {
   const R = deps.rest || rest, S = deps.send || send, today = nyDay(now);
   const out = { texted: 0, quiet: 0, skipped: 0 };
-  const settings = await R('dash_items?kind=eq.setting&product=in.(crm,books,learn,mentor)&select=id,company,product,data,version');
+  const settings = await R('dash_items?kind=eq.setting&product=in.(crm,books,learn,mentor,growth,legal)&select=id,company,product,data,version');
   for (const s of settings || []) {
     const d = s.data || {}, to = e164(d.sms_to);
     if (!to || d.sms_on === false || d.sms_last === today) { out.skipped++; continue; }
