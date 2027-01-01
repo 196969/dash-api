@@ -129,7 +129,7 @@ export async function run(now) {
 
 // The admin's invite: the caller must be an active admin of that company; the person must be active in it. Once a person a day.
 export async function invite(user, companyId, personId) {
-  const me = await rest('ascend_people?company_id=eq.' + companyId + '&user_id=eq.' + user.id + '&active=eq.true&access=eq.admin&select=id');
+  const me = await rest('ascend_people?company_id=eq.' + companyId + '&user_id=eq.' + user.id + '&active=eq.true&access=in.(owner,admin)&select=id');
   if (!me || !me.length) return { code: 403, error: 'Only the company admin sends invites' };
   const [co] = await rest('ascend_companies?id=eq.' + companyId + '&select=id,name,active');
   const [p] = await rest('ascend_people?id=eq.' + personId + '&company_id=eq.' + companyId + '&active=eq.true&select=id,email,name');

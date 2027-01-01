@@ -148,7 +148,7 @@ export async function test(user, company, product, deps = {}) {
   if (product === 'ascend' || product === 'publishing') {   // Item 648: the Ascend admin or the house owner
     const em = encodeURIComponent(String(user.email || '').toLowerCase());
     const p = product === 'ascend' ? await R('ascend_people?company_id=eq.' + company + '&email=eq.' + em + '&active=eq.true&select=access') : await R('pub_people?house_id=eq.' + company + '&email=eq.' + em + '&active=eq.true&select=role');
-    if (!p || !p[0] || (product === 'ascend' ? p[0].access !== 'admin' : p[0].role !== 'owner')) return { code: 403, error: 'owner_or_admin_only' };
+    if (!p || !p[0] || (product === 'ascend' ? !['owner', 'admin'].includes(p[0].access) : p[0].role !== 'owner')) return { code: 403, error: 'owner_or_admin_only' };
     const n = await R('dash_sms?product=eq.' + product + '&company=eq.' + company + '&select=sms_to');
     const to2 = e164(n && n[0] && n[0].sms_to);
     if (!to2) return { code: 400, error: 'no_number' };
